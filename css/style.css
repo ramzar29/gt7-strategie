@@ -124,6 +124,17 @@ td.nombre { color: var(--texte-2); }
 .bulle { position: absolute; top: 24px; background: var(--surface-2); border: 1px solid var(--bord); border-radius: 8px; padding: 6px 9px;
   font-size: 12px; pointer-events: none; white-space: nowrap; font-variant-numeric: tabular-nums; box-shadow: 0 4px 14px #0008; }
 
+/* 0.2.0 : longueur, règles, avertissements, calcul */
+.segments { display: grid; grid-template-columns: 1fr 1fr; gap: 0; margin: 0 0 10px; border: 1px solid var(--bord); border-radius: 8px; overflow: hidden; }
+.segment { border: 0; border-radius: 0; background: var(--surface-2); color: var(--texte-2); }
+.segment.actif { background: var(--accent); color: #fff; font-weight: 600; }
+.avertissement { font-size: 12px; color: #e8c170; margin: 6px 0 0; }
+.regles { margin: 0 0 8px; font-size: 13px; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+button.lien { background: none; border: 0; padding: 0; color: var(--accent); font-size: 13px; text-decoration: underline; }
+.bandeau { background: var(--surface); border: 1px solid var(--bord); border-left: 3px solid var(--accent); border-radius: 8px; padding: 8px 10px; margin: 10px 0; font-size: 14px; }
+.en-calcul { opacity: .55; transition: opacity .2s; }
+.calcul { text-align: center; padding: 20px 0; }
+
 /* Message */
 .toast { position: fixed; left: 50%; bottom: 84px; transform: translate(-50%, 20px); background: #2d2f34; border: 1px solid var(--bord);
   padding: 9px 16px; border-radius: 20px; opacity: 0; transition: .2s; pointer-events: none; z-index: 10; }

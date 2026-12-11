@@ -9,8 +9,8 @@ export const id = () => Math.random().toString(36).slice(2, 10);
 
 export function nouvelleCourse(nom = 'Nouvelle course') {
   return {
-    id: id(), nom, tours: '20', multUsure: '', multEssence: '', deuxGommes: false, arretsMax: '3',
-    essenceDepart: '100', pertePuits: '', tempsPneus: '', ravitaillement: '', ensemble: false,
+    id: id(), nom, mode: 'tours', tours: '20', duree: '', multUsure: '', multEssence: '', gommesMin: '1', arretsMin: '0',
+    essenceDepart: '100', pertePuits: '', tempsPneus: '', ravitaillement: '',
     seuilPneu: '10', margeEssence: '2', conso: '', manuels: {}, exclues: [], relais: [],
   };
 }
@@ -44,7 +44,13 @@ export function charger() {
 
 // Ajoute les champs manquants (fichier plus ancien ou importé).
 export function reparer(d) {
-  d.courses = d.courses.map(c => ({ ...nouvelleCourse(), ...c, manuels: c.manuels || {}, exclues: c.exclues || [], relais: c.relais || [] }));
+  d.courses = d.courses.map(c => {
+    const n = { ...nouvelleCourse(), ...c, manuels: c.manuels || {}, exclues: c.exclues || [], relais: c.relais || [] };
+    // 0.1.x : case « 2 gommes obligatoires », arrêts maximum et « pneus et essence en même temps » (retirés en 0.2.0).
+    if ('deuxGommes' in c && !('gommesMin' in c)) n.gommesMin = c.deuxGommes ? '2' : '1';
+    delete n.deuxGommes; delete n.arretsMax; delete n.ensemble;
+    return n;
+  });
   if (!d.courses.some(c => c.id === d.active)) d.active = d.courses[0].id;
   return d;
 }

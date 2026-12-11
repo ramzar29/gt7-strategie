@@ -43,12 +43,34 @@ function parametres(c) {
   const gommes = {};
   for (const x of v) if (x.choisie) gommes[x.code] = { tempsNeuf: x.tempsNeuf, perte: x.perte, usure: x.usure };
   return {
-    tours: lireNombre(c.tours), gommes, conso: lireNombre(c.conso) ?? consoAuto(c),
+    mode: c.mode === 'duree' ? 'duree' : 'tours', tours: lireNombre(c.tours), duree: lireNombre(c.duree),
+    gommes, conso: lireNombre(c.conso) ?? consoAuto(c),
     essenceDepart: lireNombre(c.essenceDepart) ?? 100, ravitaillement: lireNombre(c.ravitaillement),
-    pertePuits: lireNombre(c.pertePuits) ?? 0, tempsPneus: lireNombre(c.tempsPneus) ?? 0, ensemble: !!c.ensemble,
+    pertePuits: lireNombre(c.pertePuits) ?? 0, tempsPneus: lireNombre(c.tempsPneus) ?? 0,
     seuilPneu: lireNombre(c.seuilPneu) ?? 0, margeEssence: lireNombre(c.margeEssence) ?? 0,
-    deuxGommes: !!c.deuxGommes, arretsMax: lireNombre(c.arretsMax) ?? 3, nbResultats: 8,
+    gommesMin: lireNombre(c.gommesMin) ?? 1, arretsMin: lireNombre(c.arretsMin) ?? 0, nbResultats: 8,
   };
+}
+
+// Tours (relevés non exclus) mesurés pour une gomme : sous 3, le résultat est approximatif.
+const PEU_DE_TOURS = 3;
+const avertissement = (a, code) => a && a.nTemps < PEU_DE_TOURS
+  ? h('p', { class: 'avertissement' }, `⚠️ ${code} : ${a.nTemps} tour${a.nTemps > 1 ? 's' : ''} mesuré${a.nTemps > 1 ? 's' : ''} seulement, résultat approximatif (vise 3 à 5 tours).`)
+  : null;
+
+// Calcul en arrière-plan (worker) ; sans worker (vieux navigateur), calcul direct.
+let travailleur = null, noCalcul = 0;
+try { travailleur = new Worker('js/travail.js', { type: 'module' }); } catch { travailleur = null; }
+function calculer(p, fini) {
+  const no = ++noCalcul;
+  if (!travailleur) {
+    const t0 = performance.now();
+    fini({ ...chercherStrategies(p), ms: performance.now() - t0 });
+    return;
+  }
+  travailleur.onmessage = e => { if (e.data.no === noCalcul) fini(e.data.r); };
+  travailleur.onerror = () => { travailleur = null; calculer(p, fini); };
+  travailleur.postMessage({ no, p });
 }
 
 // ---------- Cadre : en-tête et onglets ----------
@@ -104,6 +126,28 @@ function caseACocher(c, cle, etiquette, aide) {
   return h('label', { class: 'case' }, h('input', { type: 'checkbox', checked: !!c[cle], onchange: e => { c[cle] = e.target.checked; enregistrer(); } }),
     h('span', {}, h('span', { class: 'etiquette' }, etiquette), aide ? h('span', { class: 'aide' }, aide) : null));
 }
+function liste(c, cle, etiquette, options, aide) {
+  return h('label', { class: 'champ' }, h('span', { class: 'etiquette' }, etiquette),
+    h('select', { onchange: e => { c[cle] = e.target.value; enregistrer(); } },
+      options.map(([v, t]) => h('option', { value: v, selected: String(c[cle]) === v }, t))),
+    aide ? h('span', { class: 'aide' }, aide) : null);
+}
+// Longueur de la course : boutons Tours / Durée, puis le champ qui va avec.
+function longueur(c) {
+  const zone = h('div', {});
+  const dessiner = () => {
+    const duree = c.mode === 'duree';
+    const bouton = (mode, texte) => h('button', { type: 'button', class: 'segment' + ((c.mode || 'tours') === mode ? ' actif' : ''),
+      'aria-pressed': String((c.mode || 'tours') === mode), onclick: () => { c.mode = mode; enregistrer(); dessiner(); } }, texte);
+    zone.replaceChildren(
+      h('span', { class: 'etiquette' }, 'Longueur de la course'),
+      h('div', { class: 'segments' }, bouton('tours', 'Nombre de tours'), bouton('duree', 'Durée')),
+      duree ? champ(c, 'duree', 'Durée', 'Quand le compteur arrive à 0, on finit le tour en cours.', { unite: 'minutes' })
+        : champ(c, 'tours', 'Nombre de tours', null, { unite: 'tours' }));
+  };
+  dessiner();
+  return h('div', { class: 'champ' }, zone);
+}
 const carte = (titre, ...contenu) => h('section', { class: 'carte' }, titre ? h('h2', {}, titre) : null, ...contenu);
 
 // ---------- Écran Course ----------
@@ -113,20 +157,19 @@ function ecranCourse() {
   return [
     carte('Course',
       champ(c, 'nom', 'Nom (voiture, piste)', null, { texte: true, indice: 'ex. RC F GT3, Mount Panorama', apres: dessinerEntete }),
-      champ(c, 'tours', 'Nombre de tours', null, { unite: 'tours' }),
+      longueur(c),
       h('div', { class: 'deux' },
         champ(c, 'multUsure', 'Usure des pneus', 'Pour mémoire', { indice: 'x5' }),
         champ(c, 'multEssence', 'Consommation', 'Pour mémoire', { indice: 'x3' })),
-      caseACocher(c, 'deuxGommes', '2 gommes différentes obligatoires'),
-      h('label', { class: 'champ' }, h('span', { class: 'etiquette' }, "Arrêts au maximum"),
-        h('select', { onchange: e => { c.arretsMax = e.target.value; enregistrer(); } },
-          [0, 1, 2, 3, 4, 5].map(n => h('option', { value: String(n), selected: String(n) === String(c.arretsMax) }, String(n))))),
+      liste(c, 'gommesMin', 'Gommes différentes obligatoires', [['1', 'Aucune obligation'], ['2', '2 gommes'], ['3', '3 gommes']],
+        'Une gomme compte dès qu’elle fait 1 tour (le tour de sortie des puits suffit).'),
+      champ(c, 'arretsMin', 'Arrêts obligatoires au minimum', "S'arrêter sans rien faire compte comme un arrêt.", { unite: 'arrêts', indice: '0' }),
       champ(c, 'essenceDepart', 'Essence au départ', null, { unite: '%' })),
     carte('Arrêt aux puits',
       champ(c, 'pertePuits', 'Temps perdu à passer par les puits', "Tour avec arrêt − tour normal, sans rien changer ni mettre d'essence.", { unite: 's' }),
       champ(c, 'tempsPneus', 'Changement des 4 pneus', null, { unite: 's' }),
       champ(c, 'ravitaillement', "Vitesse d'ajout d'essence", 'Chronomètre un plein : % ajoutés ÷ secondes.', { unite: '%/s' }),
-      caseACocher(c, 'ensemble', "Pneus et essence en même temps", "Coché : l'arrêt dure le plus long des deux. Sinon, les deux s'additionnent.")),
+      h('p', { class: 'aide' }, "À chaque arrêt : essence, pneus, les deux (l'un après l'autre, les durées s'additionnent) ou rien.")),
     carte('Limites',
       champ(c, 'seuilPneu', 'Changer les pneus avant', 'Usure la plus basse permise, sur le pneu le plus usé.', { unite: '% restant' }),
       champ(c, 'margeEssence', "Marge d'essence", 'Ce qui doit rester dans le réservoir à chaque arrêt et à l’arrivée.', { unite: '%' }),
@@ -248,38 +291,53 @@ function blocAnalyse(c) {
       })))),
     h('p', { class: 'aide' }, `« Tient » = tours avant que le pneu le plus usé arrive à ${fr(seuil, 0)} %. `,
       conso ? `Essence, tous relais : ${fr(conso, 2)} % par tour, environ ${Math.floor(100 / conso)} tours avec un plein.` : ''),
+    codes.map(g => avertissement(a[g], g)),
     codes.flatMap(g => a[g].notes.map(n => h('p', { class: 'note-analyse' }, `${g} : ${n}`))));
 }
 
-// ---------- Écran Stratégie ----------
+// ---------- Écran Stratégie (se recalcule tout seul) ----------
 
 function ecranStrategie() {
   const c = course();
   const zone = h('div', {});
-  const calculer = () => {
-    const p = parametres(c);
-    const t0 = performance.now();
-    resultats = { ...chercherStrategies(p), p, ms: performance.now() - t0 };
-    ouverte = 0;
-    zone.replaceChildren(blocResultats(c));
+  let attente;
+  const relancer = () => {
+    clearTimeout(attente);
+    attente = setTimeout(() => {
+      const p = parametres(c);
+      zone.classList.add('en-calcul');
+      if (!resultats) zone.replaceChildren(h('p', { class: 'aide calcul' }, 'Calcul…'));
+      calculer(p, r => {
+        resultats = { ...r, p }; ouverte = 0;
+        zone.classList.remove('en-calcul');
+        zone.replaceChildren(blocResultats(c));
+      });
+    }, 300);
   };
-  if (!resultats) calculer(); else zone.replaceChildren(blocResultats(c));
-  return [carteValeurs(c, calculer), h('div', { class: 'boutons' }, h('button', { class: 'principal', onclick: calculer }, '🏆 Calculer')), zone];
+  relancer();
+  return [carteValeurs(c, relancer), zone];
 }
 
-function carteValeurs(c, calculer) {
+function carteValeurs(c, relancer) {
   const v = valeurs(c);
+  const a = analyses(c);
   const seuil = lireNombre(c.seuilPneu) ?? 0;
   const manquantes = GOMMES.filter(g => !v.some(x => x.code === g.code));
-  const entree = (g, cle, auto, format, lire) => {
+  const entree = (g, cle, auto, lire) => {
     const e = h('input', { type: 'text', inputmode: 'decimal', value: c.manuels[g]?.[cle] ?? '', placeholder: auto,
       oninput: ev => {
         (c.manuels[g] ||= {})[cle] = ev.target.value; enregistrer();
         e.classList.toggle('invalide', ev.target.value.trim() !== '' && lire(ev.target.value) === null);
+        relancer();
       } });
     return e;
   };
+  const longueurTxt = c.mode === 'duree' ? `${c.duree || '?'} min` : `${c.tours || '?'} tours`;
+  const regles = [longueurTxt,
+    Number(c.gommesMin) > 1 ? `${c.gommesMin} gommes obligatoires` : null,
+    Number(c.arretsMin) > 0 ? `${c.arretsMin} arrêt${Number(c.arretsMin) > 1 ? 's' : ''} obligatoire${Number(c.arretsMin) > 1 ? 's' : ''}` : null].filter(Boolean).join(' · ');
   return carte('Valeurs utilisées',
+    h('p', { class: 'regles' }, '🏁 ', regles, h('button', { class: 'lien', onclick: () => { onglet = 'course'; tout(); } }, 'modifier')),
     h('p', { class: 'aide' }, 'En gris : la valeur tirée des relevés. Tape une valeur pour la remplacer (vide = revenir aux relevés). Décoche une gomme pour la laisser de côté.'),
     h('div', { class: 'defile' }, h('table', { class: 'valeurs' },
       h('thead', {}, h('tr', {}, h('th', {}), h('th', {}, 'Gomme'), h('th', {}, 'Temps neuf'), h('th', {}, 'Perte s/tour'), h('th', {}, 'Usure %/tour'), h('th', {}, 'Tient'))),
@@ -287,26 +345,26 @@ function carteValeurs(c, calculer) {
         const vie = vieMax(x.usure, seuil);
         return h('tr', {},
           h('td', {}, h('input', { type: 'checkbox', checked: x.choisie, 'aria-label': `Utiliser ${x.code}`, onchange: e => {
-            c.exclues = c.exclues.filter(g => g !== x.code); if (!e.target.checked) c.exclues.push(x.code); enregistrer();
+            c.exclues = c.exclues.filter(g => g !== x.code); if (!e.target.checked) c.exclues.push(x.code); enregistrer(); relancer();
           } })),
           h('td', { title: nomGomme(x.code) }, h('b', {}, x.code)),
-          h('td', {}, entree(x.code, 'tempsNeuf', x.auto.tempsNeuf ? ecrireTemps(x.auto.tempsNeuf) : 'm:ss.mmm', ecrireTemps, lireTemps)),
-          h('td', {}, entree(x.code, 'perte', x.auto.perte === null || x.auto.perte === undefined ? '' : fr(x.auto.perte, 3), fr, lireNombre)),
-          h('td', {}, entree(x.code, 'usure', x.auto.usure ? fr(x.auto.usure, 2) : '', fr, lireNombre)),
+          h('td', {}, entree(x.code, 'tempsNeuf', x.auto.tempsNeuf ? ecrireTemps(x.auto.tempsNeuf) : 'm:ss.mmm', lireTemps)),
+          h('td', {}, entree(x.code, 'perte', x.auto.perte === null || x.auto.perte === undefined ? '' : fr(x.auto.perte, 3), lireNombre)),
+          h('td', {}, entree(x.code, 'usure', x.auto.usure ? fr(x.auto.usure, 2) : '', lireNombre)),
           h('td', { class: 'nombre' }, Number.isFinite(vie) ? `${vie} t.` : '–'));
       })))),
+    v.map(x => (x.choisie && !c.manuels[x.code]?.tempsNeuf ? avertissement(a[x.code], x.code) : null)),
     manquantes.length ? h('label', { class: 'champ' }, h('span', { class: 'etiquette' }, 'Ajouter une gomme sans relevé'),
       h('select', { onchange: e => { if (!e.target.value) return; c.manuels[e.target.value] = { tempsNeuf: '', perte: '', usure: '' }; enregistrer(); tout(); } },
         h('option', { value: '' }, '—'), manquantes.map(g => h('option', { value: g.code }, `${g.code} · ${g.nom}`)))) : null,
-    h('div', { class: 'deux' },
-      champ(c, 'conso', 'Essence par tour', null, { unite: '%', indice: consoAuto(c) ? fr(consoAuto(c), 2) : '' }),
-      champ(c, 'tours', 'Tours', null, {})));
+    champ(c, 'conso', 'Essence par tour', 'Vide = calculée avec les relevés.', { unite: '%', indice: consoAuto(c) ? fr(consoAuto(c), 2) : '', apres: relancer }));
 }
 
 function blocResultats(c) {
   const r = resultats;
   if (r.erreur) return carte(null, h('p', { class: 'erreur' }, '⚠️ ' + r.erreur));
   const meilleur = r.strategies[0].total;
+  const enDuree = r.p.mode === 'duree';
   const liste = r.strategies.map((st, i) => {
     const detail = h('div', { class: 'detail' });
     const ouvrir = () => {
@@ -324,9 +382,20 @@ function blocResultats(c) {
         h('span', { class: 'temps' }, ecrireTemps(st.total, 1), h('span', { class: 'ecart' }, i ? `+${fr(st.total - meilleur, 1)} s` : 'la meilleure'))),
       detail);
   });
-  return h('div', {}, ...liste,
+  return h('div', {},
+    enDuree ? h('p', { class: 'bandeau' }, `⏱️ En ${fr(r.p.duree, 0)} min : ${r.tours} tours. Le compteur arrive à 0 pendant le ${r.tours}e tour.`) : null,
+    ...liste,
     h('p', { class: 'aide' }, `Temps total sans le départ arrêté ni le trafic. ${r.evaluees.toLocaleString('fr-CA')} relais essayés en ${Math.round(r.ms)} ms.`,
-      r.coupe ? ' Recherche arrêtée avant la fin (trop de possibilités) : réduis le nombre d’arrêts.' : ''));
+      r.coupe ? ' Recherche arrêtée avant la fin (trop de possibilités) : le résultat peut ne pas être le meilleur.' : ''));
+}
+
+function texteArret(a) {
+  const ess = a.essence > 0 ? `${fr(a.essence, 0)} % d'essence` : null;
+  const pn = a.pneus ? `pneus ${a.pneus} neufs` : null;
+  if (pn && ess) return `${pn}, puis +${ess}`;
+  if (pn) return `${pn}, pas d'essence`;
+  if (ess) return `+${ess}, on garde les pneus`;
+  return 'arrêt obligatoire : rien à faire, on repart';
 }
 
 function detailStrategie(st, p) {
@@ -335,8 +404,7 @@ function detailStrategie(st, p) {
     if (i) {
       const a = st.arrets[i - 1];
       lignes.push(h('li', { class: 'arret' }, h('span', { class: 'puce' }, '⛽'),
-        h('span', {}, h('b', {}, `Arrêt fin du tour ${a.tour}`), ' : ',
-          a.pneus ? `pneus ${a.pneus} neufs` : 'on garde les pneus', a.essence > 0 ? `, +${fr(a.essence, 0)} % d'essence` : ', pas d’essence',
+        h('span', {}, h('b', {}, `Arrêt fin du tour ${a.tour}`), ' : ', texteArret(a),
           h('span', { class: 'aide' }, ` (${fr(a.duree, 1)} s)`),
           st.plages[i - 1][1] > st.plages[i - 1][0]
             ? h('span', { class: 'aide bloc' }, `Même temps total si tu t'arrêtes à la fin d'un tour entre ${st.plages[i - 1][0]} et ${st.plages[i - 1][1]}.`) : null)));
