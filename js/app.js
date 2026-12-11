@@ -444,3 +444,8 @@ function graphique(st, p) {
 }
 
 tout();
+
+// Hors ligne + mises à jour automatiques (pas sur le serveur local du PC, pour toujours voir les fichiers du jour).
+if ('serviceWorker' in navigator && location.hostname !== 'localhost') {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
