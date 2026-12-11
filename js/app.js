@@ -3,6 +3,7 @@ import { GOMMES, nomGomme, lireTemps, ecrireTemps, lireNombre, analyserGomme, vi
 import { charger, sauver, nouvelleCourse, courseExemple, reparer, id } from './stockage.js';
 import { h, s, toast, fr } from './ui.js';
 import { VERSION } from './version.js';
+import { boutonLecture } from './lecture-ecran.js';
 
 let D = charger();
 sauver(D); // le premier lancement garde la course d'exemple
@@ -251,7 +252,8 @@ function carteRelais(c, r, rafraichir) {
       r.lignes.push({ tour: String(dernier === null ? 0 : dernier + 1), temps: '', essence: '', usure: ['', '', '', ''], exclu: false });
       enregistrer(); dessinerLignes(); rafraichir();
       lignes.lastElementChild?.querySelectorAll('input')[1]?.focus();
-    } }, '＋ Tour')));
+    } }, '＋ Tour'),
+    boutonLecture(r, enregistrer, () => { dessinerLignes(); rafraichir(); })));
 }
 
 function ligneReleve(c, r, l, i, rafraichir, redessiner) {
