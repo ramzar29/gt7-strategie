@@ -156,3 +156,11 @@ body.sans-defilement { overflow: hidden; }
 .toast { position: fixed; left: 50%; bottom: 84px; transform: translate(-50%, 20px); background: #2d2f34; border: 1px solid var(--bord);
   padding: 9px 16px; border-radius: 20px; opacity: 0; transition: .2s; pointer-events: none; z-index: 10; }
 .toast.visible { opacity: 1; transform: translate(-50%, 0); }
+
+/* 0.3.1 : « Ce que le calcul utilise » */
+.resume-gommes { list-style: none; margin: .4em 0; padding: 0; }
+.resume-gommes li { padding: .3em 0; border-bottom: 1px solid rgba(255,255,255,.06); }
+.resume-gommes .discret { opacity: .6; font-size: .9em; }
+.etiquette-modifie { margin-left: .5em; padding: .05em .45em; border-radius: 6px; background: #e76624; color: #fff; font-size: .75em; }
+details.corriger { margin-top: .6em; }
+details.corriger > summary { cursor: pointer; color: #338ced; padding: .4em 0; }

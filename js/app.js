@@ -320,11 +320,34 @@ function ecranStrategie() {
   return [carteValeurs(c, relancer), zone];
 }
 
-function carteValeurs(c, relancer) {
+// Résumé en lecture seule de ce que le calcul utilise (refait à chaque correction à la main).
+function resumeValeurs(c) {
+  const a = analyses(c);
+  const seuil = lireNombre(c.seuilPneu) ?? 0;
+  const v = valeurs(c).filter(x => x.choisie);
+  const conso = lireNombre(c.conso) ?? consoAuto(c);
+  if (!v.length) return h('p', { class: 'aide' }, 'Aucune gomme : entre des tours dans Relevés.');
+  return h('div', {},
+    h('ul', { class: 'resume-gommes' }, v.map(x => {
+      const vie = vieMax(x.usure, seuil);
+      const modifie = ['tempsNeuf', 'perte', 'usure'].some(k => String(x.m[k] ?? '').trim() !== '');
+      const n = a[x.code]?.nTemps ?? 0;
+      return h('li', {}, h('b', { title: nomGomme(x.code) }, x.code), ' : ',
+        x.tempsNeuf ? ecrireTemps(x.tempsNeuf) : 'temps ?', ' · ',
+        Number.isFinite(vie) ? `tient ${vie} tours` : 'usure ?',
+        h('span', { class: 'discret' }, ` (${n} tour${n > 1 ? 's' : ''} mesuré${n > 1 ? 's' : ''})`),
+        modifie ? h('span', { class: 'etiquette-modifie' }, 'modifié') : null);
+    })),
+    h('p', { class: 'aide' }, conso ? `Essence : ${fr(conso, 2)} % par tour${lireNombre(c.conso) !== null ? ' (modifié)' : ''}.` : 'Essence par tour : inconnue.'));
+}
+
+function carteValeurs(c, relancerCalcul) {
   const v = valeurs(c);
   const a = analyses(c);
   const seuil = lireNombre(c.seuilPneu) ?? 0;
   const manquantes = GOMMES.filter(g => !v.some(x => x.code === g.code));
+  const resume = h('div', {}, resumeValeurs(c));
+  const relancer = () => { resume.replaceChildren(resumeValeurs(c)); relancerCalcul(); };
   const entree = (g, cle, auto, lire) => {
     const e = h('input', { type: 'text', inputmode: 'decimal', value: c.manuels[g]?.[cle] ?? '', placeholder: auto,
       oninput: ev => {
@@ -338,9 +361,13 @@ function carteValeurs(c, relancer) {
   const regles = [longueurTxt,
     Number(c.gommesMin) > 1 ? `${c.gommesMin} gommes obligatoires` : null,
     Number(c.arretsMin) > 0 ? `${c.arretsMin} arrêt${Number(c.arretsMin) > 1 ? 's' : ''} obligatoire${Number(c.arretsMin) > 1 ? 's' : ''}` : null].filter(Boolean).join(' · ');
-  return carte('Valeurs utilisées',
+  return carte('Ce que le calcul utilise',
     h('p', { class: 'regles' }, '🏁 ', regles, h('button', { class: 'lien', onclick: () => { onglet = 'course'; tout(); } }, 'modifier')),
-    h('p', { class: 'aide' }, 'En gris : la valeur tirée des relevés. Tape une valeur pour la remplacer (vide = revenir aux relevés). Décoche une gomme pour la laisser de côté.'),
+    resume,
+    v.map(x => (x.choisie && !c.manuels[x.code]?.tempsNeuf ? avertissement(a[x.code], x.code) : null)),
+    h('details', { class: 'corriger' },
+    h('summary', {}, 'Corriger à la main (facultatif)'),
+    h('p', { class: 'aide' }, 'Rien à remplir ici : tout vient des Relevés. En gris : la valeur tirée des relevés. Tape une valeur pour la remplacer (vide = revenir aux relevés). Décoche une gomme pour la laisser de côté.'),
     h('div', { class: 'defile' }, h('table', { class: 'valeurs' },
       h('thead', {}, h('tr', {}, h('th', {}), h('th', {}, 'Gomme'), h('th', {}, 'Temps neuf'), h('th', {}, 'Perte s/tour'), h('th', {}, 'Usure %/tour'), h('th', {}, 'Tient'))),
       h('tbody', {}, v.map(x => {
@@ -355,11 +382,10 @@ function carteValeurs(c, relancer) {
           h('td', {}, entree(x.code, 'usure', x.auto.usure ? fr(x.auto.usure, 2) : '', lireNombre)),
           h('td', { class: 'nombre' }, Number.isFinite(vie) ? `${vie} t.` : '–'));
       })))),
-    v.map(x => (x.choisie && !c.manuels[x.code]?.tempsNeuf ? avertissement(a[x.code], x.code) : null)),
     manquantes.length ? h('label', { class: 'champ' }, h('span', { class: 'etiquette' }, 'Ajouter une gomme sans relevé'),
       h('select', { onchange: e => { if (!e.target.value) return; c.manuels[e.target.value] = { tempsNeuf: '', perte: '', usure: '' }; enregistrer(); tout(); } },
         h('option', { value: '' }, '—'), manquantes.map(g => h('option', { value: g.code }, `${g.code} · ${g.nom}`)))) : null,
-    champ(c, 'conso', 'Essence par tour', 'Vide = calculée avec les relevés.', { unite: '%', indice: consoAuto(c) ? fr(consoAuto(c), 2) : '', apres: relancer }));
+    champ(c, 'conso', 'Essence par tour', 'Vide = calculée avec les relevés.', { unite: '%', indice: consoAuto(c) ? fr(consoAuto(c), 2) : '', apres: relancer })));
 }
 
 function blocResultats(c) {

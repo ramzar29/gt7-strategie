@@ -12,12 +12,17 @@ export const nomGomme = code => (GOMMES.find(g => g.code === code) || { nom: cod
 // « 2:04.627 », « 2:04,627 », « 124.6 » → secondes (nombre) ; vide ou illisible → null.
 export function lireTemps(texte) {
   if (texte === null || texte === undefined) return null;
-  const t = String(texte).trim().replace(',', '.');
+  // Séparateurs au choix : « : », « . » ou « , » (le clavier des chiffres du téléphone n'a souvent pas « : »).
+  // 3 groupes = minutes, secondes, millièmes (2:01.000 = 02,01.000 = 2.01,000) ;
+  // 2 groupes avec « : » = minutes:secondes (2:01) ; sinon secondes avec décimales (121,5).
+  const t = String(texte).trim().replace(/\s+/g, '');
   if (!t) return null;
-  const m = t.match(/^(?:(\d+):)?(\d+(?:\.\d+)?)$/);
-  if (!m) return null;
-  const s = (m[1] ? Number(m[1]) * 60 : 0) + Number(m[2]);
-  return Number.isFinite(s) ? s : null;
+  let m = t.match(/^(\d+)[:.,](\d{1,2})[:.,](\d+)$/);
+  if (m) return Number(m[2]) < 60 ? Number(m[1]) * 60 + Number(m[2]) + Number('0.' + m[3]) : null;
+  m = t.match(/^(\d+):(\d{1,2})$/);
+  if (m) return Number(m[2]) < 60 ? Number(m[1]) * 60 + Number(m[2]) : null;
+  m = t.match(/^(\d+)(?:[.,](\d+))?$/);
+  return m ? Number(m[1] + '.' + (m[2] || '0')) : null;
 }
 
 // Secondes → « 2:04.627 » (ou « 1:02:04.6 » au-delà d'une heure avec decimales = 1).
