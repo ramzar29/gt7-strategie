@@ -35,14 +35,16 @@ function valeurs(c) {
     const tempsNeuf = lireTemps(m.tempsNeuf) ?? auto.tempsNeuf ?? null;
     const perte = lireNombre(m.perte) ?? auto.perte ?? null;
     const usure = lireNombre(m.usure) ?? auto.usure ?? null;
-    return { code: g, auto, m, tempsNeuf, perte, usure, choisie: !c.exclues.includes(g) };
+    // Gomme ajoutée sans relevé : il faut au moins le temps neuf et l'usure tapés à la main.
+    const aCompleter = !a[g] && (!tempsNeuf || !usure);
+    return { code: g, auto, m, tempsNeuf, perte, usure, choisie: !c.exclues.includes(g), sansReleve: !a[g], aCompleter };
   });
 }
 
 function parametres(c) {
   const v = valeurs(c);
   const gommes = {};
-  for (const x of v) if (x.choisie) gommes[x.code] = { tempsNeuf: x.tempsNeuf, perte: x.perte, usure: x.usure };
+  for (const x of v) if (x.choisie && !x.aCompleter) gommes[x.code] = { tempsNeuf: x.tempsNeuf, perte: x.perte ?? 0, usure: x.usure };
   return {
     mode: c.mode === 'duree' ? 'duree' : 'tours', tours: lireNombre(c.tours), duree: lireNombre(c.duree),
     gommes, conso: lireNombre(c.conso) ?? consoAuto(c),
@@ -321,33 +323,64 @@ function ecranStrategie() {
 }
 
 // Résumé en lecture seule de ce que le calcul utilise (refait à chaque correction à la main).
+// ✕ d'une ligne : gomme avec relevés → laissée de côté (relevés gardés) ; gomme sans relevé → supprimée.
+function retirerGomme(c, x) {
+  if (x.sansReleve) { delete c.manuels[x.code]; c.exclues = c.exclues.filter(g => g !== x.code); }
+  else if (!c.exclues.includes(x.code)) c.exclues.push(x.code);
+  enregistrer(); tout();
+}
+function remettreGomme(c, code) { c.exclues = c.exclues.filter(g => g !== code); enregistrer(); tout(); }
+
 function resumeValeurs(c) {
   const a = analyses(c);
   const seuil = lireNombre(c.seuilPneu) ?? 0;
-  const v = valeurs(c).filter(x => x.choisie);
+  const tous = valeurs(c);
+  const v = tous.filter(x => x.choisie);
+  const deCote = tous.filter(x => !x.choisie);
   const conso = lireNombre(c.conso) ?? consoAuto(c);
-  if (!v.length) return h('p', { class: 'aide' }, 'Aucune gomme : entre des tours dans Relevés.');
   return h('div', {},
-    h('ul', { class: 'resume-gommes' }, v.map(x => {
+    v.length ? h('ul', { class: 'resume-gommes' }, v.map(x => {
       const vie = vieMax(x.usure, seuil);
-      const modifie = ['tempsNeuf', 'perte', 'usure'].some(k => String(x.m[k] ?? '').trim() !== '');
+      const modifie = !x.sansReleve && ['tempsNeuf', 'perte', 'usure'].some(k => String(x.m[k] ?? '').trim() !== '');
       const n = a[x.code]?.nTemps ?? 0;
-      return h('li', {}, h('b', { title: nomGomme(x.code) }, x.code), ' : ',
-        x.tempsNeuf ? ecrireTemps(x.tempsNeuf) : 'temps ?', ' · ',
-        Number.isFinite(vie) ? `tient ${vie} tours` : 'usure ?',
-        h('span', { class: 'discret' }, ` (${n} tour${n > 1 ? 's' : ''} mesuré${n > 1 ? 's' : ''})`),
-        modifie ? h('span', { class: 'etiquette-modifie' }, 'modifié') : null);
-    })),
+      return h('li', {},
+        h('span', { class: 'texte' }, h('b', { title: nomGomme(x.code) }, x.code), ' : ',
+          x.tempsNeuf ? ecrireTemps(x.tempsNeuf) : 'temps ?', ' · ',
+          Number.isFinite(vie) ? `tient ${vie} tours` : 'usure ?',
+          h('span', { class: 'discret' }, x.sansReleve ? ' (sans relevé)' : ` (${n} tour${n > 1 ? 's' : ''} mesuré${n > 1 ? 's' : ''})`),
+          x.aCompleter ? h('span', { class: 'etiquette-completer' }, 'à compléter') : null,
+          modifie ? h('span', { class: 'etiquette-modifie' }, 'modifié') : null),
+        h('button', { class: 'retirer', 'aria-label': `Retirer ${x.code}`,
+          title: x.sansReleve ? 'Supprimer cette gomme' : 'Laisser cette gomme de côté (relevés gardés)',
+          onclick: () => retirerGomme(c, x) }, '✕'));
+    })) : h('p', { class: 'aide' }, 'Aucune gomme : entre des tours dans Relevés.'),
+    deCote.length ? h('p', { class: 'aide de-cote' }, 'Laissées de côté : ',
+      deCote.map(x => h('span', { class: 'gomme-de-cote' }, h('b', {}, x.code),
+        h('button', { class: 'lien', onclick: () => remettreGomme(c, x.code) }, 'remettre')))) : null,
     h('p', { class: 'aide' }, conso ? `Essence : ${fr(conso, 2)} % par tour${lireNombre(c.conso) !== null ? ' (modifié)' : ''}.` : 'Essence par tour : inconnue.'));
 }
 
+const remplir = (el, ...enfants) => { for (const e of enfants.flat()) if (e) el.append(e); return el; };
+
+// « Corriger à la main » : ouvert si l'utilisateur l'a ouvert, ou tant qu'une gomme sans relevé est à compléter.
+let corrigerOuvert = false;
+
 function carteValeurs(c, relancerCalcul) {
-  const v = valeurs(c);
+  const tous = valeurs(c);
+  const v = tous.filter(x => x.choisie);
   const a = analyses(c);
   const seuil = lireNombre(c.seuilPneu) ?? 0;
-  const manquantes = GOMMES.filter(g => !v.some(x => x.code === g.code));
+  const manquantes = GOMMES.filter(g => !tous.some(x => x.code === g.code));
   const resume = h('div', {}, resumeValeurs(c));
-  const relancer = () => { resume.replaceChildren(resumeValeurs(c)); relancerCalcul(); };
+  const doitRester = () => valeurs(c).some(x => x.choisie && x.aCompleter);
+  const titreCorriger = () => doitRester() ? 'Corriger à la main : valeurs à compléter' : 'Corriger à la main (facultatif)';
+  const sommaire = h('summary', {}, titreCorriger());
+  const relancer = () => { resume.replaceChildren(resumeValeurs(c)); sommaire.textContent = titreCorriger(); relancerCalcul(); };
+  const details = h('details', { class: 'corriger', ontoggle: () => {
+    if (doitRester()) { details.open = true; return; } // il manque des valeurs : on garde ouvert
+    corrigerOuvert = details.open;
+  } });
+  details.open = corrigerOuvert || doitRester();
   const entree = (g, cle, auto, lire) => {
     const e = h('input', { type: 'text', inputmode: 'decimal', value: c.manuels[g]?.[cle] ?? '', placeholder: auto,
       oninput: ev => {
@@ -364,18 +397,15 @@ function carteValeurs(c, relancerCalcul) {
   return carte('Ce que le calcul utilise',
     h('p', { class: 'regles' }, '🏁 ', regles, h('button', { class: 'lien', onclick: () => { onglet = 'course'; tout(); } }, 'modifier')),
     resume,
-    v.map(x => (x.choisie && !c.manuels[x.code]?.tempsNeuf ? avertissement(a[x.code], x.code) : null)),
-    h('details', { class: 'corriger' },
-    h('summary', {}, 'Corriger à la main (facultatif)'),
-    h('p', { class: 'aide' }, 'Rien à remplir ici : tout vient des Relevés. En gris : la valeur tirée des relevés. Tape une valeur pour la remplacer (vide = revenir aux relevés). Décoche une gomme pour la laisser de côté.'),
+    v.map(x => (!x.sansReleve && !c.manuels[x.code]?.tempsNeuf ? avertissement(a[x.code], x.code) : null)),
+    remplir(details,
+    sommaire,
+    h('p', { class: 'aide' }, 'Gomme avec relevés : rien à remplir, la valeur en gris vient des relevés ; tape une valeur pour la remplacer (vide = revenir aux relevés). Gomme sans relevé : tape au moins le temps neuf et l\'usure par tour (perte vide = 0), sinon elle n\'est pas utilisée.'),
     h('div', { class: 'defile' }, h('table', { class: 'valeurs' },
-      h('thead', {}, h('tr', {}, h('th', {}), h('th', {}, 'Gomme'), h('th', {}, 'Temps neuf'), h('th', {}, 'Perte s/tour'), h('th', {}, 'Usure %/tour'), h('th', {}, 'Tient'))),
+      h('thead', {}, h('tr', {}, h('th', {}, 'Gomme'), h('th', {}, 'Temps neuf'), h('th', {}, 'Perte s/tour'), h('th', {}, 'Usure %/tour'), h('th', {}, 'Tient'))),
       h('tbody', {}, v.map(x => {
         const vie = vieMax(x.usure, seuil);
         return h('tr', {},
-          h('td', {}, h('input', { type: 'checkbox', checked: x.choisie, 'aria-label': `Utiliser ${x.code}`, onchange: e => {
-            c.exclues = c.exclues.filter(g => g !== x.code); if (!e.target.checked) c.exclues.push(x.code); enregistrer(); relancer();
-          } })),
           h('td', { title: nomGomme(x.code) }, h('b', {}, x.code)),
           h('td', {}, entree(x.code, 'tempsNeuf', x.auto.tempsNeuf ? ecrireTemps(x.auto.tempsNeuf) : 'm:ss.mmm', lireTemps)),
           h('td', {}, entree(x.code, 'perte', x.auto.perte === null || x.auto.perte === undefined ? '' : fr(x.auto.perte, 3), lireNombre)),

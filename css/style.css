@@ -164,3 +164,12 @@ body.sans-defilement { overflow: hidden; }
 .etiquette-modifie { margin-left: .5em; padding: .05em .45em; border-radius: 6px; background: #e76624; color: #fff; font-size: .75em; }
 details.corriger { margin-top: .6em; }
 details.corriger > summary { cursor: pointer; color: #338ced; padding: .4em 0; }
+
+/* 0.3.2 : ✕ par gomme, gommes de côté, à compléter */
+.resume-gommes li { display: flex; align-items: center; gap: .5em; }
+.resume-gommes li .texte { flex: 1; }
+.resume-gommes .retirer { flex: none; width: 2em; height: 2em; padding: 0; border-radius: 8px; line-height: 1; }
+.etiquette-completer, .etiquette-modifie { white-space: nowrap; }
+.etiquette-completer { margin-left: .5em; padding: .05em .45em; border-radius: 6px; background: #d33; color: #fff; font-size: .75em; }
+.de-cote .gomme-de-cote { margin-right: .8em; }
+.de-cote .gomme-de-cote .lien { margin-left: .3em; }
