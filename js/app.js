@@ -1,8 +1,8 @@
-// GT7 Stratégie : écrans Course, Relevés, Stratégie et Paramètres.
-import { GOMMES, nomGomme, lireTemps, ecrireTemps, lireNombre, analyserGomme, vieMax, chercherStrategies, resumeStrategie } from './calc.js';
+// GT7 Stratégie : écrans Course, Relevés, Stratégie et Réglages.
+import { GOMMES, nomGomme, lireTemps, ecrireTemps, lireNombre, analyserGomme, vieMax, chercherStrategies, resumeStrategie, autresOrdres } from './calc.js';
 import { charger, sauver, nouvelleCourse, courseExemple, reparer, fusionnerReglages, id } from './stockage.js';
 import { listePistes, puitsPour } from './pistes.js';
-import { h, s, toast, fr } from './ui.js';
+import { h, s, toast, fr, icone, libelle, pastille, classeGomme } from './ui.js';
 import { VERSION } from './version.js';
 import { boutonLecture, boutonLectureMultiple } from './lecture-ecran.js';
 
@@ -87,12 +87,12 @@ function dessinerEntete() {
   document.getElementById('entete').replaceChildren(
     h('div', { class: 'titre' }, 'GT7 Stratégie'),
     h('div', { class: 'ligne-course' }, choix,
-      bouton('＋', 'Nouvelle course', () => { const n = nouvelleCourse(); D.courses.push(n); D.active = n.id; onglet = 'course'; resultats = null; enregistrer(); tout(); }),
-      bouton('⧉', 'Copier cette course', () => {
+      bouton(icone('plus'), 'Nouvelle course', () => { const n = nouvelleCourse(); D.courses.push(n); D.active = n.id; onglet = 'course'; resultats = null; enregistrer(); tout(); }),
+      bouton(icone('copier'), 'Copier cette course', () => {
         const n = JSON.parse(JSON.stringify(c)); n.id = id(); n.nom = c.nom + ' (copie)'; n.relais.forEach(r => (r.id = id()));
         D.courses.push(n); D.active = n.id; resultats = null; enregistrer(); tout(); toast('Course copiée');
       }),
-      bouton('🗑', 'Supprimer cette course', () => {
+      bouton(icone('poubelle'), 'Supprimer cette course', () => {
         if (!confirm(`Supprimer « ${c.nom} » et tous ses relevés ?`)) return;
         D.courses = D.courses.filter(x => x.id !== c.id);
         if (!D.courses.length) D.courses.push(nouvelleCourse());
@@ -100,11 +100,11 @@ function dessinerEntete() {
       })));
 }
 
-const ONGLETS = [['course', '🏁', 'Course'], ['releves', '📋', 'Relevés'], ['strategie', '🏆', 'Stratégie'], ['parametres', '⚙️', 'Paramètres']];
+const ONGLETS = [['course', 'drapeau', 'Course'], ['releves', 'liste', 'Relevés'], ['strategie', 'trophee', 'Stratégie'], ['parametres', 'reglages', 'Réglages']];
 function dessinerOnglets() {
   document.getElementById('onglets').replaceChildren(...ONGLETS.map(([k, i, t]) =>
     h('button', { class: 'onglet' + (k === onglet ? ' actif' : ''), onclick: () => { onglet = k; resultats = null; localStorage.setItem('gt7-onglet', k); tout(); } },
-      h('span', { class: 'onglet-icone' }, i), h('span', {}, t))));
+      h('span', { class: 'onglet-icone' }, icone(i)), h('span', {}, t))));
 }
 
 function tout() {
@@ -182,8 +182,8 @@ function ecranCourse() {
   const c = course();
   const puits = puitsPour(D.puits, c.piste, c.layout);
   const aidePuits = "Tour avec arrêt − tour normal, sans rien changer ni mettre d'essence. " + (puits.valeur !== null
-    ? `Vide = ${fr(puits.valeur, 1)} s, réglé dans Paramètres pour ${puits.source === 'layout' ? 'ce tracé' : 'cette piste'}.`
-    : 'Vide = 0 s. Tu peux régler un temps par piste dans Paramètres.');
+    ? `Vide = ${fr(puits.valeur, 1)} s, réglé dans Réglages pour ${puits.source === 'layout' ? 'ce tracé' : 'cette piste'}.`
+    : 'Vide = 0 s. Tu peux régler un temps par piste dans Réglages.');
   return [
     carte('Course',
       choixPiste(c),
@@ -235,7 +235,7 @@ function importer() {
   f.click();
 }
 
-// ---------- Écran Paramètres : temps perdu aux puits, par piste et par tracé ----------
+// ---------- Écran Réglages : temps perdu aux puits, par piste et par tracé ----------
 
 const sansAccent = t => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
@@ -354,11 +354,11 @@ function ecranReleves() {
       ' du tour. Coche ', h('b', {}, 'Excl.'), " pour un tour gâché (départ arrêté, trafic, sortie) : son temps n'est pas utilisé."),
     h('div', { class: 'boutons' }, boutonLectureMultiple(c, enregistrer, () => { resultats = null; tout(); })),
     ...cartes,
-    h('div', { class: 'boutons' }, h('button', { class: 'principal', onclick: () => {
+    h('div', { class: 'boutons' }, h('button', { class: 'ajout', onclick: () => {
       c.relais.push({ id: id(), gomme: c.relais.at(-1)?.gomme || 'RM', note: '', lignes: [
         { tour: '0', temps: '', essence: '100', usure: ['100', '100', '100', '100'], exclu: false }] });
       enregistrer(); tout(); window.scrollTo(0, document.body.scrollHeight);
-    } }, '＋ Nouveau relais')),
+    } }, libelle('plus', 'Nouveau relais'))),
     carte('Résultats par gomme', zoneAnalyse),
   ];
 }
@@ -367,14 +367,21 @@ function carteRelais(c, r, rafraichir) {
   const lignes = h('tbody', {});
   const dessinerLignes = () => lignes.replaceChildren(...r.lignes.map((l, i) => ligneReleve(c, r, l, i, rafraichir, dessinerLignes)));
   dessinerLignes();
+  const puce = h('span', {}, pastille(r.gomme, 'grande'));
+  const sousTitre = h('div', { class: 'sous-titre-relais' });
+  const majTete = () => { puce.replaceChildren(pastille(r.gomme, 'grande')); sousTitre.replaceChildren(...resumeRelais(c, r)); };
+  majTete();
+  const avant = rafraichir;
+  rafraichir = () => { majTete(); avant(); };
   return h('section', { class: 'carte relais' },
-    h('div', { class: 'tete-relais' },
-      h('select', { class: 'gomme', onchange: e => { r.gomme = e.target.value; enregistrer(); rafraichir(); } },
+    h('div', { class: 'tete-relais' }, puce,
+      h('select', { class: 'gomme', 'aria-label': 'Gomme du relais', onchange: e => { r.gomme = e.target.value; enregistrer(); rafraichir(); } },
         GOMMES.map(g => h('option', { value: g.code, selected: g.code === r.gomme }, `${g.code} · ${g.nom}`))),
       h('button', { class: 'icone', title: 'Supprimer ce relais', 'aria-label': 'Supprimer ce relais', onclick: () => {
         if (!confirm('Supprimer ce relais et ses tours ?')) return;
         c.relais = c.relais.filter(x => x !== r); enregistrer(); tout();
-      } }, '🗑')),
+      } }, icone('poubelle'))),
+    sousTitre,
     h('input', { type: 'text', class: 'note', placeholder: 'Note (date, réglages…)', value: r.note || '', oninput: e => { r.note = e.target.value; enregistrer(); } }),
     h('div', { class: 'defile' }, h('table', { class: 'releves' },
       h('thead', {}, h('tr', {}, h('th', {}, 'Tour'), h('th', {}, 'Temps'), h('th', {}, 'Ess. %'),
@@ -387,6 +394,20 @@ function carteRelais(c, r, rafraichir) {
       lignes.lastElementChild?.querySelectorAll('input')[1]?.focus();
     } }, '＋ Tour'),
     boutonLecture(r, enregistrer, () => { dessinerLignes(); rafraichir(); })));
+}
+
+// Sous l'en-tête d'un relais : tours mesurés et pneu le plus usé au dernier relevé (barre verte, jaune près du seuil, rouge en dessous).
+function resumeRelais(c, r) {
+  const mesures = r.lignes.filter(l => !l.exclu && lireTemps(l.temps) !== null).length;
+  const tours = r.lignes.map(l => lireNombre(l.tour)).filter(x => x !== null);
+  const derniere = [...r.lignes].reverse().find(l => l.usure.some(u => lireNombre(u) !== null) && lireNombre(l.tour) > 0);
+  const pire = derniere ? Math.min(...derniere.usure.map(lireNombre).filter(x => x !== null)) : null;
+  const seuil = lireNombre(c.seuilPneu) ?? 0;
+  const texte = `${tours.length ? `Jusqu'au tour ${Math.max(...tours)}` : 'Aucun tour'} · ${mesures} temps mesuré${mesures > 1 ? 's' : ''}`;
+  if (pire === null) return [h('span', {}, texte)];
+  const niveau = pire <= seuil ? ' bas' : pire <= seuil + 20 ? ' moyen' : '';
+  return [h('span', {}, texte), h('span', { class: 'barre-usure' + niveau, title: `Pneu le plus usé : ${fr(pire, 0)} %` },
+    h('span', { style: `width:${Math.max(0, Math.min(100, pire))}%` })), h('span', {}, `${fr(pire, 0)} %`)];
 }
 
 function ligneReleve(c, r, l, i, rafraichir, redessiner) {
@@ -420,7 +441,7 @@ function blocAnalyse(c) {
       h('tbody', {}, codes.map(g => {
         const x = a[g];
         const vie = vieMax(x.usure, seuil);
-        return h('tr', {}, h('td', {}, h('b', {}, g)), h('td', {}, x.tempsNeuf ? ecrireTemps(x.tempsNeuf) : '–'),
+        return h('tr', {}, h('td', {}, pastille(g, 'petite', false, nomGomme(g))), h('td', {}, x.tempsNeuf ? ecrireTemps(x.tempsNeuf) : '–'),
           h('td', {}, x.perte === null ? '–' : `${fr(x.perte, 3)} s`), h('td', {}, x.usure ? `${fr(x.usure)} %` : '–'),
           h('td', {}, Number.isFinite(vie) ? `${vie} tours` : '–'), h('td', {}, x.conso ? `${fr(x.conso)} %` : '–'));
       })))),
@@ -474,8 +495,8 @@ function resumeValeurs(c) {
       const vie = vieMax(x.usure, seuil);
       const modifie = !x.sansReleve && ['tempsNeuf', 'perte', 'usure'].some(k => String(x.m[k] ?? '').trim() !== '');
       const n = a[x.code]?.nTemps ?? 0;
-      return h('li', {},
-        h('span', { class: 'texte' }, h('b', { title: nomGomme(x.code) }, x.code), ' : ',
+      return h('li', {}, pastille(x.code, '', false, nomGomme(x.code)),
+        h('span', { class: 'texte' }, h('b', { title: nomGomme(x.code) }, nomGomme(x.code)), ' : ',
           x.tempsNeuf ? ecrireTemps(x.tempsNeuf) : 'temps ?', ' · ',
           Number.isFinite(vie) ? `tient ${vie} tours` : 'usure ?',
           h('span', { class: 'discret' }, x.sansReleve ? ' (sans relevé)' : ` (${n} tour${n > 1 ? 's' : ''} mesuré${n > 1 ? 's' : ''})`),
@@ -526,7 +547,7 @@ function carteValeurs(c, relancerCalcul) {
     Number(c.gommesMin) > 1 ? `${c.gommesMin} gommes obligatoires` : null,
     Number(c.arretsMin) > 0 ? `${c.arretsMin} arrêt${Number(c.arretsMin) > 1 ? 's' : ''} obligatoire${Number(c.arretsMin) > 1 ? 's' : ''}` : null].filter(Boolean).join(' · ');
   return carte('Ce que le calcul utilise',
-    h('p', { class: 'regles' }, '🏁 ', regles, h('button', { class: 'lien', onclick: () => { onglet = 'course'; tout(); } }, 'modifier')),
+    h('p', { class: 'regles' }, regles, h('button', { class: 'lien', onclick: () => { onglet = 'course'; tout(); } }, 'modifier')),
     resume,
     v.map(x => (!x.sansReleve && !c.manuels[x.code]?.tempsNeuf ? avertissement(a[x.code], x.code) : null)),
     remplir(details,
@@ -549,32 +570,74 @@ function carteValeurs(c, relancerCalcul) {
     champ(c, 'conso', 'Essence par tour', 'Vide = calculée avec les relevés.', { unite: '%', indice: consoAuto(c) ? fr(consoAuto(c), 2) : '', apres: relancer })));
 }
 
+// « Même chose dans un autre ordre : RM → RS → RS (même temps) » (autres ordres du même groupe à moins de 2 s).
+function ligneAutresOrdres(st) {
+  const v = autresOrdres(st).slice(0, 3);
+  if (!v.length) return null;
+  return h('span', { class: 'autre-ordre' }, 'Même chose dans un autre ordre : ',
+    v.flatMap((x, k) => [k ? ' ; ' : '', h('b', {}, x.texte), x.plus < 0.05 ? ' (même temps)' : ` (+${fr(x.plus, 1)} s)`]));
+}
+const texteArrets = st => `${st.arrets.length} arrêt${st.arrets.length > 1 ? 's' : ''}` +
+  (st.arrets.length ? ' : fin du tour ' + st.plages.map(([a, b]) => (a === b ? `${a}` : `${a} à ${b}`)).join(', ') : '');
+
+// Barre des relais : un morceau par relais, de la couleur de sa gomme (pointillés = mêmes pneus), largeur = nombre de tours.
+function barreRelais(st) {
+  const N = st.relais.at(-1).fin;
+  return h('div', {},
+    h('div', { class: 'barre-relais', role: 'img', 'aria-label': resumeStrategie(st) },
+      st.relais.map(r => h('span', { class: `${classeGomme(r.gomme)}${r.neuf ? '' : ' memes'}`, style: `flex:${r.tours}`, title: `${nomGomme(r.gomme)} · tours ${r.debut} à ${r.fin}` },
+        `${r.neuf ? '' : '= '}${r.gomme} · ${r.tours}`))),
+    h('div', { class: 'reperes' }, h('span', { class: 'debut' }, 'T1'),
+      st.arrets.map(a => h('span', { class: 'arret-rep', style: `left:${(a.tour / N) * 100}%` }, `${a.tour}`)),
+      h('span', { class: 'fin' }, `T${N}`)));
+}
+
 function blocResultats(c) {
   const r = resultats;
   if (r.erreur) return carte(null, h('p', { class: 'erreur' }, '⚠️ ' + r.erreur));
   const meilleur = r.strategies[0].total;
   const enDuree = r.p.mode === 'duree';
+  const ouvrir = i => {
+    ouverte = ouverte === i ? -1 : i;
+    document.querySelectorAll('.strategie').forEach((el, k) => {
+      el.classList.toggle('ouverte', k === ouverte);
+      el.querySelector('.detail').replaceChildren(...(k === ouverte ? detailStrategie(r.strategies[k], r.p) : []));
+      const b = el.querySelector('[aria-expanded]'); if (b) b.setAttribute('aria-expanded', String(k === ouverte));
+      const t = el.querySelector('.ouvrir-detail'); if (t) t.textContent = k === ouverte ? 'Cacher le détail' : 'Voir le détail tour par tour';
+    });
+  };
   const liste = r.strategies.map((st, i) => {
     const detail = h('div', { class: 'detail' });
-    const ouvrir = () => {
-      ouverte = ouverte === i ? -1 : i;
-      document.querySelectorAll('.strategie').forEach((el, k) => el.classList.toggle('ouverte', k === ouverte));
-      document.querySelectorAll('.strategie .detail').forEach((el, k) => el.replaceChildren(...(k === ouverte ? detailStrategie(st, r.p) : [])));
-    };
     if (i === ouverte) detail.append(...detailStrategie(st, r.p));
+    if (i === 0) {
+      return h('section', { class: 'carte strategie meilleure' + (i === ouverte ? ' ouverte' : '') },
+        h('div', { class: 'vedette' },
+          h('div', { class: 'ligne' }, h('span', { class: 'etiquette-vedette' }, 'Meilleure stratégie'),
+            h('span', { class: 'aide' }, `${st.arrets.length} arrêt${st.arrets.length > 1 ? 's' : ''}`)),
+          h('div', { class: 'total' }, ecrireTemps(st.total, 1)),
+          barreRelais(st),
+          h('div', { class: 'arrets-txt' }, st.arrets.length ? texteArrets(st) : 'Sans arrêt'),
+          ligneAutresOrdres(st)),
+        h('button', { class: 'ouvrir-detail', 'aria-expanded': String(i === ouverte), onclick: () => ouvrir(i) },
+          i === ouverte ? 'Cacher le détail' : 'Voir le détail tour par tour'),
+        detail);
+    }
     return h('section', { class: 'carte strategie' + (i === ouverte ? ' ouverte' : '') },
-      h('button', { class: 'tete-strategie', onclick: ouvrir, 'aria-expanded': String(i === ouverte) },
+      h('button', { class: 'tete-strategie', onclick: () => ouvrir(i), 'aria-expanded': String(i === ouverte) },
         h('span', { class: 'rang' }, `${i + 1}`),
-        h('span', { class: 'resume' }, h('b', {}, resumeStrategie(st)),
-          h('span', { class: 'aide' }, `${st.arrets.length} arrêt${st.arrets.length > 1 ? 's' : ''}`,
-            st.arrets.length ? ' : fin du tour ' + st.plages.map(([a, b]) => (a === b ? `${a}` : `${a} à ${b}`)).join(', ') : '')),
-        h('span', { class: 'temps' }, ecrireTemps(st.total, 1), h('span', { class: 'ecart' }, i ? `+${fr(st.total - meilleur, 1)} s` : 'la meilleure'))),
+        h('span', { class: 'resume' },
+          h('span', { class: 'pastilles', title: resumeStrategie(st) }, st.relais.map(x => pastille(x.gomme, 'petite', !x.neuf))),
+          h('span', { class: 'aide' }, texteArrets(st)),
+          ligneAutresOrdres(st)),
+        h('span', { class: 'temps' }, `+${fr(st.total - meilleur, 1)} s`, h('span', { class: 'ecart' }, ecrireTemps(st.total, 1)))),
       detail);
   });
   return h('div', {},
-    enDuree ? h('p', { class: 'bandeau' }, `⏱️ En ${fr(r.p.duree, 0)} min : ${r.tours} tours. Le compteur arrive à 0 pendant le ${r.tours}e tour.`) : null,
-    ...liste,
-    h('p', { class: 'aide' }, `Temps total sans le départ arrêté ni le trafic. ${r.evaluees.toLocaleString('fr-CA')} relais essayés en ${Math.round(r.ms)} ms.`,
+    enDuree ? h('p', { class: 'bandeau' }, `En ${fr(r.p.duree, 0)} min : ${r.tours} tours. Le compteur arrive à 0 pendant le ${r.tours}e tour.`) : null,
+    liste[0],
+    liste.length > 1 ? h('div', { class: 'titre-section' }, 'Autres choix, vraiment différents') : null,
+    ...liste.slice(1),
+    h('p', { class: 'aide' }, `Temps total sans le départ arrêté ni le trafic. Une stratégie par groupe : mêmes trains de pneus et même nombre d'arrêts, dans le meilleur ordre. ${r.evaluees.toLocaleString('fr-CA')} relais essayés en ${Math.round(r.ms)} ms.`,
       r.coupe ? ' Recherche arrêtée avant la fin (trop de possibilités) : le résultat peut ne pas être le meilleur.' : ''));
 }
 
@@ -592,13 +655,13 @@ function detailStrategie(st, p) {
   st.relais.forEach((r, i) => {
     if (i) {
       const a = st.arrets[i - 1];
-      lignes.push(h('li', { class: 'arret' }, h('span', { class: 'puce' }, '⛽'),
+      lignes.push(h('li', { class: 'arret' }, h('span', { class: 'puce' }, icone('arret')),
         h('span', {}, h('b', {}, `Arrêt fin du tour ${a.tour}`), ' : ', texteArret(a),
           h('span', { class: 'aide' }, ` (${fr(a.duree, 1)} s)`),
           st.plages[i - 1][1] > st.plages[i - 1][0]
             ? h('span', { class: 'aide bloc' }, `Même temps total si tu t'arrêtes à la fin d'un tour entre ${st.plages[i - 1][0]} et ${st.plages[i - 1][1]}.`) : null)));
     }
-    lignes.push(h('li', { class: 'relais-li' }, h('span', { class: 'puce gomme-puce' }, r.gomme),
+    lignes.push(h('li', { class: 'relais-li' }, h('span', { class: 'puce' }, pastille(r.gomme, '', !r.neuf)),
       h('span', {}, h('b', {}, `Tours ${r.debut} à ${r.fin}`), ` (${r.tours}) · ${nomGomme(r.gomme)}${r.neuf ? '' : ' (mêmes pneus)'}`,
         h('span', { class: 'aide' }, ` · fin : pneu ${fr(r.usureFin, 0)} %, essence ${fr(r.essenceFin, 0)} %`))));
   });

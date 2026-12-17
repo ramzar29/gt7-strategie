@@ -1,2 +1,2 @@
 ﻿// Version de l'app (X.Y.Z) : la monter à chaque changement (et VERSION dans sw.js, package.json).
-export const VERSION = '0.7.1';
+export const VERSION = '0.8.0';

@@ -5,7 +5,7 @@ import { mesurerPneus, mesurerEssence, preparerTexte, lireGomme, redresser, estC
 import { lireNombre, nomGomme, GOMMES } from './calc.js';
 import { grouper, consensusTemps, estimerDebuts, lignesDuGroupe, fusionner, gommeDuGroupe, essenceRemonte } from './groupes.js';
 import { id } from './stockage.js';
-import { h, toast } from './ui.js';
+import { h, toast, libelle, pastille } from './ui.js';
 
 const TESSERACT = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
 const PNEUS = ['AvG', 'AvD', 'ArG', 'ArD'];
@@ -189,7 +189,7 @@ function boutonJauge(rogne, champ, aPlacer, apres) {
     if (v === null) return;
     champ.value = String(v);
     apres?.(String(v));
-  } }, '📏 Placer la jauge');
+  } }, libelle('jauge', 'Placer la jauge'));
 }
 
 // Lit une image et propose les valeurs ; rend true si on a ajouté au relais.
@@ -297,7 +297,7 @@ export function boutonLecture(r, enregistrer, apres) {
     for (let i = 0; i < fichiers.length; i++) ajout = (await lireUneImage(r, fichiers[i], i + 1, fichiers.length, enregistrer)) || ajout;
     if (ajout) apres();
   } });
-  return h('span', {}, entree, h('button', { onclick: () => entree.click() }, '📷 Lire des captures'));
+  return h('span', {}, entree, h('button', { onclick: () => entree.click() }, libelle('photo', 'Lire des captures')));
 }
 
 // ---------- Plusieurs relais d'un coup : toutes les captures ensemble, rangées par relais ----------
@@ -460,6 +460,7 @@ export function bilan(corps, fermer, c, captures, echecs, texte, enregistrer, ap
     if (rem !== null) avert.push(`L'essence remonte au tour ${rem} alors que les pneus sont les mêmes (plein sans changer les pneus) : la consommation de ce relais sera faussée.`);
     return h('section', { class: 'carte groupe' },
       h('div', { class: 'tete-relais' },
+        pastille(existant ? existant.gomme : g.gomme),
         h('b', { class: 'titre-groupe' }, `Relais ${i + 1}`),
         h('select', { class: 'gomme', 'aria-label': 'Gomme', disabled: !!existant, onchange: e => { g.gomme = e.target.value; g.gommeLue = true; dessiner(); } },
           GOMMES.map(x => h('option', { value: x.code, selected: x.code === (existant ? existant.gomme : g.gomme) }, `${x.code} · ${x.nom}`)))),
@@ -537,5 +538,5 @@ export function boutonLectureMultiple(c, enregistrer, apres) {
     entree.value = '';
     if (fichiers.length) importerLot(c, fichiers, enregistrer, apres);
   } });
-  return h('span', {}, entree, h('button', { class: 'principal', onclick: () => entree.click() }, '📷 Lire toutes les captures (plusieurs relais)'));
+  return h('span', {}, entree, h('button', { class: 'principal', onclick: () => entree.click() }, libelle('photo', 'Lire toutes les captures (plusieurs relais)')));
 }
