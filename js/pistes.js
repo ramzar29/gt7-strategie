@@ -141,10 +141,14 @@ export function migrerPistes(d) {
     const cible = ANCIENS[p] ? ANCIENS[p][0] : p;
     const sortie = (puits[cible] ||= { tous: '', layouts: {} });
     if (String(e?.tous ?? '').trim() && !String(sortie.tous ?? '').trim()) sortie.tous = e.tous;
+    const orphelins = [];   // tracés sans équivalent dans la nouvelle liste
     for (const [l, v] of Object.entries(e?.layouts || {})) {
+      if (!String(v ?? '').trim()) continue;
       const n = ANCIENS[p] ? nouveau(p, l).layout : l;
-      if (n && String(v ?? '').trim()) sortie.layouts[n] = v;
+      if (n) sortie.layouts[n] = v; else orphelins.push(v);
     }
+    // Plutôt que de perdre leur temps, il devient celui de toute la piste (si elle n'en a pas déjà un).
+    if (orphelins.length && !String(sortie.tous ?? '').trim()) sortie.tous = orphelins[0];
   }
   for (const [p, e] of Object.entries(puits)) if (!String(e.tous ?? '').trim() && !Object.keys(e.layouts).length) delete puits[p];
   d.puits = puits;

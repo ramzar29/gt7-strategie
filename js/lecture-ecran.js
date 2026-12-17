@@ -315,11 +315,12 @@ function miniature(img) {
 }
 
 // Lit une capture sans rien demander (sauf les 4 coins pour une photo) : jauges, tour en cours, gomme, temps.
-async function lireCapture(fichier, corps, afficher, texte) {
+async function lireCapture(fichier, corps, afficher, texte, fermeture) {
   const image = await chargerImage(fichier);
   let img = image.img;
   if (!estCapture(img)) {
-    const coins = await choisirCoins(corps, image.canvas);
+    const coins = await Promise.race([choisirCoins(corps, image.canvas), fermeture]);   // fenêtre fermée pendant le choix : on arrête
+    if (!corps.isConnected) throw new Error('fenêtre fermée');
     if (coins) img = redresser(img, coins);
   }
   afficher('mesure des jauges…');
@@ -337,7 +338,9 @@ async function lireCapture(fichier, corps, afficher, texte) {
 }
 
 async function importerLot(c, fichiers, enregistrer, apres) {
-  const { corps, fermer } = fenetre('Lecture des captures');
+  let signalerFermeture;
+  const fermeture = new Promise(ok => { signalerFermeture = () => ok(null); });
+  const { corps, fermer } = fenetre('Lecture des captures', () => signalerFermeture());
   let annule = false, zone = null;
   const entete = h('p', { class: 'aide' }, `${pl(fichiers.length, 'capture')} à lire. Garde l'app ouverte. Pour une photo de la télé, il faudra toucher les 4 coins.`);
   const arret = h('div', { class: 'boutons' }, h('button', { onclick: () => { annule = true; afficher('arrêt…'); } }, 'Arrêter et voir ce qui est lu'));
@@ -349,7 +352,7 @@ async function importerLot(c, fichiers, enregistrer, apres) {
   for (let i = 0; i < fichiers.length && !annule && corps.isConnected; i++) {
     const prefixe = `Capture ${i + 1}/${fichiers.length} : `;
     afficher(prefixe + 'ouverture…');
-    try { captures.push(await lireCapture(fichiers[i], corps, t => afficher(prefixe + t), texte)); }
+    try { captures.push(await lireCapture(fichiers[i], corps, t => afficher(prefixe + t), texte, fermeture)); }
     catch { echecs.push(fichiers[i].name || `image ${i + 1}`); }
   }
   if (!corps.isConnected) return;
@@ -409,11 +412,11 @@ export function bilan(corps, fermer, c, captures, echecs, texte, enregistrer, ap
 
   const ligneCapture = (x, liste) => {
     const L = h('input', { type: 'text', inputmode: 'numeric', class: 'petit-champ', value: x.L === null || x.L === undefined ? '' : String(x.L),
-      placeholder: '?', 'aria-label': 'Tour en cours', oninput: e => { x.L = e.target.value; } });
+      placeholder: '?', 'aria-label': 'Tour en cours', oninput: e => { x.L = e.target.value; }, onchange: () => dessiner() });
     const entrees = x.pneus.map((v, i) => h('input', { type: 'text', inputmode: 'decimal', value: String(v ?? ''), placeholder: '?',
       'aria-label': PNEUS[i], oninput: e => { x.pneus[i] = e.target.value; } }));
     const ess = h('input', { type: 'text', inputmode: 'decimal', class: 'petit-champ', value: String(x.essence ?? ''), placeholder: '?',
-      'aria-label': 'Essence', oninput: e => { x.essence = e.target.value; } });
+      'aria-label': 'Essence', oninput: e => { x.essence = e.target.value; }, onchange: () => dessiner() });
     const options = [h('option', { value: '', selected: !x.groupe }, 'Ne pas utiliser')];
     liste.forEach((g, i) => options.push(h('option', { value: g.id, selected: x.groupe === g }, `Relais ${i + 1}`)));
     options.push(h('option', { value: '+' }, 'Nouveau relais'));
@@ -432,11 +435,15 @@ export function bilan(corps, fermer, c, captures, echecs, texte, enregistrer, ap
         h('div', { class: 'deux' }, h('label', {}, h('span', { class: 'aide' }, 'Tour en cours'), L), h('label', {}, h('span', { class: 'aide' }, 'Relais'), place)),
         h('div', { class: 'quatre' }, entrees.map((e, i) => h('label', {}, h('span', { class: 'aide' }, PNEUS[i]), e))),
         h('div', { class: 'deux' }, h('label', {}, h('span', { class: 'aide' }, 'Essence (%)'), ess),
-          x.jauge ? h('div', { class: 'bas' }, boutonJauge(x.jauge, ess, lireNombre(x.essence) === null, v => { x.essence = v; })) : null),
+          x.jauge ? h('div', { class: 'bas' }, boutonJauge(x.jauge, ess, lireNombre(x.essence) === null, v => { x.essence = v; dessiner(); })) : null),
         h('span', { class: 'aide' }, x.nom + (x.erreur ? ` · ${x.erreur}` : ''))));
     return ligne;
   };
 
+  // Relais existant où l'on peut ajouter : il faut connaître son tour de départ (sinon les lignes seraient décalées)
+  // et qu'aucun autre relais trouvé ne l'ait déjà pris.
+  const departConnu = r => lireNombre(r.premierTour) !== null;
+  const prisAilleurs = (r, g, liste) => liste.some(x => x !== g && x.dest === r.id);
   const carteGroupe = (g, i, liste) => {
     const caps = membres(g);
     const existant = g.dest ? c.relais.find(r => r.id === g.dest) : null;
@@ -461,13 +468,20 @@ export function bilan(corps, fermer, c, captures, echecs, texte, enregistrer, ap
           h('select', { onchange: e => {
             g.dest = e.target.value;
             const r = c.relais.find(x => x.id === g.dest);
-            if (r) { g.gomme = r.gomme; g.gommeLue = true; if (lireNombre(r.premierTour) !== null) { g.p = String(r.premierTour); g.confiance = 'saisi'; } }
+            if (r) { g.gomme = r.gomme; g.gommeLue = true; g.p = String(r.premierTour); g.confiance = 'saisi'; }
             dessiner();
           } }, h('option', { value: '' }, 'Un nouveau relais'),
-          c.relais.map((r, k) => h('option', { value: r.id, selected: g.dest === r.id }, `Existant ${k + 1} · ${r.gomme}${r.note ? ' · ' + r.note : ''}`)))),
+          c.relais.map((r, k) => {
+            const raison = !departConnu(r) ? ' (tour de départ inconnu)' : prisAilleurs(r, g, liste) ? ' (déjà choisi)' : '';
+            return h('option', { value: r.id, selected: g.dest === r.id, disabled: !!raison && g.dest !== r.id },
+              `Existant ${k + 1} · ${r.gomme}${r.note ? ' · ' + r.note : ''}${raison}`);
+          }))),
         h('label', { class: 'champ' }, h('span', { class: 'etiquette' }, 'Commencé au tour'),
-          h('input', { type: 'text', inputmode: 'numeric', class: 'petit-champ', value: g.p,
+          h('input', { type: 'text', inputmode: 'numeric', class: 'petit-champ', value: g.p, disabled: !!existant,
+            title: existant ? 'Tour de départ du relais existant' : '',
             oninput: e => { g.p = e.target.value; majTemps(); } }))),
+      existant ? null : c.relais.some(r => !departConnu(r))
+        ? h('p', { class: 'aide' }, 'Un relais tapé à la main ne peut pas recevoir de captures : son tour de départ dans la course n’est pas connu.') : null,
       avert.map(a => h('p', { class: 'avertissement' }, `⚠️ ${a}`)),
       ...caps.map(x => ligneCapture(x, liste)),
       h('span', { class: 'etiquette' }, 'Temps au tour'), zone);
@@ -477,6 +491,8 @@ export function bilan(corps, fermer, c, captures, echecs, texte, enregistrer, ap
     const liste = actifs();
     for (const [i, g] of liste.entries()) {
       if (lireNombre(g.p) === null || lireNombre(g.p) < 1) { toast(`Relais ${i + 1} : indique le tour où il commence`); return; }
+      const r = g.dest ? c.relais.find(x => x.id === g.dest) : null;
+      if (r && (!departConnu(r) || prisAilleurs(r, g, liste))) { toast(`Relais ${i + 1} : choisis un autre relais où l'ajouter`); return; }
     }
     let relais = 0, laisses = 0;
     for (const g of liste) {

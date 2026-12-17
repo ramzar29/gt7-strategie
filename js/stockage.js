@@ -62,7 +62,13 @@ export function reparer(d) {
 
 // Reprend les réglages (temps aux puits, pistes ajoutées) d'un fichier importé ; ceux du fichier gagnent.
 export function fusionnerReglages(D, d) {
-  Object.assign(D.puits, d.puits || {});
+  // Piste par piste et tracé par tracé : une valeur du fichier remplace la nôtre, les autres restent.
+  for (const [pid, e] of Object.entries(d.puits || {})) {
+    const m = (D.puits[pid] ||= { tous: '', layouts: {} });
+    m.layouts ||= {};
+    if (String(e?.tous ?? '').trim()) m.tous = e.tous;
+    for (const [l, v] of Object.entries(e?.layouts || {})) if (String(v ?? '').trim()) m.layouts[l] = v;
+  }
   for (const p of d.perso?.pistes || []) if (!D.perso.pistes.some(x => x.id === p.id)) D.perso.pistes.push(p);
   for (const [k, liste] of Object.entries(d.perso?.layouts || {})) {
     const m = (D.perso.layouts[k] ||= []);

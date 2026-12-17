@@ -35,11 +35,12 @@ export function usureParTour(caps) {
   return d && d.pente < 0 ? -d.pente : null;
 }
 
-// Les pneus ont été changés (ou la gomme n'est plus la même) entre deux captures qui se suivent ?
-function changement(a, b) {
-  if (a.gomme && b.gomme && a.gomme !== b.gomme) return true;
-  const ua = usureMoyenne(a), ub = usureMoyenne(b);
-  return ua !== null && ub !== null && ub > ua + MARGE_USURE;
+// Les pneus ont été changés (ou la gomme n'est plus la même) depuis la dernière gomme et la dernière usure lues ?
+// (une capture sans jauge ou sans gomme lue ne cache pas un changement : on compare avec la dernière valeur connue)
+function changement(gommePrec, usurePrec, b) {
+  if (gommePrec && b.gomme && gommePrec !== b.gomme) return true;
+  const ub = usureMoyenne(b);
+  return usurePrec !== null && ub !== null && ub > usurePrec + MARGE_USURE;
 }
 
 // Range les captures par relais, dans l'ordre des tours.
@@ -47,11 +48,13 @@ function changement(a, b) {
 export function grouper(captures) {
   const placees = captures.filter(c => tourDe(c) !== null).sort((a, b) => tourDe(a) - tourDe(b));
   const groupes = [];
-  let prec = null;
+  let gommePrec = null, usurePrec = null;
   for (const c of placees) {
-    if (!prec || changement(prec, c)) groupes.push([]);
+    if (!groupes.length || changement(gommePrec, usurePrec, c)) { groupes.push([]); gommePrec = null; usurePrec = null; }
     groupes.at(-1).push(c);
-    prec = c;
+    if (c.gomme) gommePrec = c.gomme;
+    const u = usureMoyenne(c);
+    if (u !== null) usurePrec = u;
   }
   return { groupes, sansTour: captures.filter(c => tourDe(c) === null) };
 }
@@ -105,15 +108,17 @@ export function estimerDebuts(groupes, temps) {
     if (lo === hi) return { p: lo, confiance: Lb - 1 === La ? 'exact' : 'defaut' };
 
     // Tour d'arrêt : le tour le plus lent entre les deux relais, s'il dépasse nettement le temps habituel du relais d'avant.
+    // Le tour où on passe aux puits compte comme 1er tour du nouveau relais (tour de sortie, exclu du calcul), comme dans le cas exact.
+    // Il ne peut pas être avant La : la capture du tour La montre encore les anciens pneus.
     const avant = [];
     for (const [lap] of temps) if (lap > 1 && lap <= La - 1) avant.push(secondes(lap));
     const base = mediane(avant.filter(x => x !== null)) ?? mediane([...temps.keys()].filter(l => l > 1).map(secondes).filter(x => x !== null));
     let Q = null, max = -Infinity;
-    for (let lap = lo - 1; lap <= hi - 1; lap++) {
+    for (let lap = lo; lap <= hi; lap++) {
       const s = secondes(lap);
       if (s !== null && s > max) { max = s; Q = lap; }
     }
-    if (Q !== null && base !== null && max - base > seuilLent(base)) return { p: Q + 1, confiance: 'temps' };
+    if (Q !== null && base !== null && max - base > seuilLent(base)) return { p: Q, confiance: 'temps' };
 
     const est = parUsure(lo, hi);
     if (est !== null) return { p: est, confiance: 'usure' };
@@ -162,7 +167,7 @@ export function fusionner(relais, lignes) {
   for (const n of lignes) {
     const l = relais.lignes.find(x => lireNombre(x.tour) === lireNombre(n.tour));
     if (!l) { relais.lignes.push(n); continue; }
-    if (n.temps) { l.temps = n.temps; l.exclu = !!l.exclu || n.exclu; }
+    if (n.temps) { l.temps = n.temps; l.exclu = !!n.exclu; }   // nouveau temps : sa marque « Excl. » remplace l'ancienne
     n.usure.forEach((v, i) => { if (v) l.usure[i] = v; });
     if (n.essence) l.essence = n.essence;
   }
