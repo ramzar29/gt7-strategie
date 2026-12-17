@@ -339,3 +339,87 @@ button.info[aria-expanded=true] { color: var(--accent); }
 .ajout-piste > summary::-webkit-details-marker { display: none; }
 .ajout-piste[open] > summary { color: var(--accent); margin-bottom: 12px; }
 .resume-gommes .retirer svg, button.icone.petit svg { width: 16px; height: 16px; margin: auto; }
+
+/* ---------- Mode course (plein écran) ---------- */
+.choix-strat { display: grid; grid-template-columns: auto 1fr auto; grid-template-areas: "rang pastilles temps" "rang aide temps"; gap: 2px 10px;
+  align-items: center; width: 100%; text-align: left; margin: 0 0 6px; padding: 10px 12px; }
+.choix-strat .rang { grid-area: rang; font-size: 12px; color: var(--texte-2); min-width: 54px; }
+.choix-strat .pastilles { grid-area: pastilles; }
+.choix-strat .aide { grid-area: aide; margin: 0; }
+.choix-strat .temps { grid-area: temps; font-family: var(--mono); color: var(--texte-2); }
+.choix-strat.actif { border-color: var(--accent); background: var(--accent-doux); }
+.choix-strat.actif .rang { color: var(--accent); font-weight: 600; }
+.choix-gommes { display: flex; flex-wrap: wrap; gap: 6px; }
+.choix-gomme { padding: 6px; border-radius: 50%; background: none; border: 2px solid transparent; }
+.choix-gomme.actif { border-color: var(--accent); background: var(--accent-doux); }
+
+.mc { position: fixed; inset: 0; z-index: 30; background: var(--fond); display: flex; flex-direction: column;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); overflow: hidden; }
+.mc-contenu { flex: 1; min-height: 0; overflow: auto; padding: 14px 16px; display: flex; flex-direction: column; }
+.mc-pied { padding: 8px 12px 10px; border-top: 1px solid var(--bord); background: #101318; }
+.mc-statut { font-size: 12.5px; color: var(--texte-2); text-align: center; margin-bottom: 6px; }
+.mc-statut.mauvais { color: var(--alerte); }
+.mc-boutons { display: flex; gap: 6px; }
+.mc-boutons button { flex: 1; padding: 11px 6px; display: inline-grid; place-items: center; }
+.mc-boutons button:last-child { flex: 0 0 52px; }
+.mc-camera { position: absolute; right: 10px; top: calc(10px + env(safe-area-inset-top)); width: 96px; z-index: 2; pointer-events: none; }
+.mc-video { width: 100%; display: block; border-radius: 8px; border: 1px solid var(--bord-fort); background: #000; }
+.mc.sans-coins .mc-camera { position: static; width: auto; padding: 14px 16px 0; }
+.mc.sans-coins .mc-video { max-height: 55vh; object-fit: contain; }
+.mc.choix-coins .mc-camera, .mc.puits .mc-camera, .mc.jaune .mc-camera { display: none; }
+.mc-centre { margin: auto 0; text-align: center; display: grid; gap: 14px; justify-items: center; }
+button.grand { font-size: 18px; padding: 16px 26px; }
+.mc-coins { width: 100%; }
+
+.mc-infos { display: grid; gap: 18px; margin: auto 0; }
+.mc-col { display: grid; gap: 16px; align-content: start; }
+.mc-etiquette { display: block; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--texte-2); }
+.mc-grand { font-family: var(--mono); font-size: clamp(64px, 20vw, 120px); font-weight: 700; line-height: 1; color: var(--accent); }
+.mc-grand small { font-size: .38em; color: var(--texte-2); font-weight: 500; }
+.mc-moyen { display: block; font-family: var(--mono); font-size: clamp(26px, 8vw, 44px); font-weight: 600; line-height: 1.15; }
+.mc-ecart { font-family: var(--mono); font-size: 15px; color: var(--erreur); }
+.mc-ecart.bon { color: var(--ok); }
+.mc-pneus { display: flex; align-items: center; gap: 10px; font-size: 15px; color: var(--texte-2); }
+.mc-dans { display: inline-block; margin-top: 2px; font-size: 18px; font-weight: 600; color: var(--accent); }
+.mc-quoi { display: block; font-size: 18px; margin-top: 4px; }
+.mc-plan { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.mc-plan .aide { margin: 0; }
+
+/* PUITS : tout l'écran rouge */
+.mc.puits, .mc.puits .mc-pied { background: #d1141b; border-color: #0003; }
+.mc.puits .mc-statut { color: #fffc; }
+.mc-puits { margin: auto 0; text-align: center; color: #fff; display: grid; gap: 14px; }
+.mc-puits-mot { font-size: clamp(90px, 30vw, 220px); font-weight: 900; letter-spacing: .04em; line-height: 1; }
+.mc-puits-quoi { font-size: clamp(22px, 6.5vw, 40px); font-weight: 700; }
+.mc-puits-tour { font-size: 18px; opacity: .85; }
+
+/* Proposition : tout l'écran jaune */
+.mc.jaune, .mc.jaune .mc-pied { background: var(--accent); color: var(--sur-accent); border-color: #0002; }
+.mc.jaune .mc-statut { color: #2b2100cc; }
+.mc-proposition { margin: auto 0; display: grid; gap: 16px; text-align: center; }
+.mc-prop-titre { font-size: clamp(30px, 9vw, 56px); font-weight: 900; }
+.mc-prop-strat { display: flex; flex-direction: column; align-items: center; gap: 8px; font-size: 22px; font-weight: 700; }
+.mc-prop-strat .pastilles { background: #0b0d10; padding: 6px 10px; border-radius: 30px; }
+.mc-prop-arrets { font-size: 18px; }
+.mc-prop-boutons { display: grid; gap: 12px; }
+.mc-changer { background: #0b0d10; color: var(--accent); border: 0; font-size: clamp(30px, 9vw, 48px); font-weight: 900; padding: 26px 10px; border-radius: 18px; }
+.mc-garder { background: transparent; color: var(--sur-accent); border: 2px solid var(--sur-accent); font-size: 22px; font-weight: 700; padding: 16px; border-radius: 14px; }
+.mc-barre { height: 8px; background: #0002; border-radius: 4px; overflow: hidden; }
+.mc-barre-reste { display: block; height: 100%; background: var(--sur-accent); transition: width 1s linear; }
+.mc-reste { font-size: 14px; }
+
+@media (orientation: landscape) {
+  .mc-infos { grid-template-columns: 1fr 1fr; gap: 28px; align-items: start; }
+  .mc-grand { font-size: clamp(56px, 13vh, 120px); }
+  .mc-moyen { font-size: clamp(24px, 7vh, 44px); }
+  .mc-prop-boutons { grid-template-columns: 2fr 1fr; align-items: stretch; }
+  .mc-proposition { gap: 10px; }
+  .mc-prop-titre { font-size: clamp(26px, 9vh, 56px); }
+  .mc-changer { font-size: clamp(26px, 9vh, 48px); padding: 18px 10px; }
+  .mc-puits-mot { font-size: clamp(80px, 34vh, 220px); }
+  .mc.sans-coins .mc-video { max-height: 42vh; margin: 0 auto; }
+  .mc.sans-coins .mc-camera { padding-top: 8px; }
+  .mc-centre { gap: 8px; }
+  .mc-coins .vue-photo { max-height: 62vh; width: auto; max-width: 100%; margin: 0 auto 8px; }
+  .mc-contenu { padding: 10px 20px; }
+}

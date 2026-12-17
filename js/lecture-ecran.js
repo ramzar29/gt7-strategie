@@ -54,8 +54,35 @@ async function lireTexte(img, progres) {
   return { liste: deduireTours(numeros, temps), gomme: lireGomme(gomme) };
 }
 
+// Mode course : seulement les 2 rangées du haut (tour en cours, dernier tour fini), plus vite ; gomme si demandée.
+export async function lireHaut(img, avecGomme) {
+  const w = await lecteurTexte();
+  const numeros = [], temps = [];
+  for (let i = 0; i < 2; i++) {
+    await w.setParameters({ tessedit_char_whitelist: '0123456789', tessedit_pageseg_mode: '7' });
+    const t = (await w.recognize(versCanvas(preparerTexte(img, zoneRangee(i, 'numero'), 3, false)))).data.text;
+    numeros.push(/^\s*\d{1,3}\s*$/.test(t) ? Number(t.trim()) : null);
+    let lu = '';
+    if (i === 1) {
+      await w.setParameters({ tessedit_char_whitelist: '0123456789:.-', tessedit_pageseg_mode: '7' });
+      for (const [seuil, k] of [[150, 3], [185, 3], [120, 4]]) {
+        lu = (await w.recognize(versCanvas(preparerTexte(img, zoneRangee(i, 'temps'), k, true, seuil)))).data.text;
+        if (lireUnTemps(lu)) break;
+      }
+    }
+    temps.push(lu);
+  }
+  let gomme = null;
+  if (avecGomme) {
+    await w.setParameters({ tessedit_char_whitelist: 'CSRHMIW5', tessedit_pageseg_mode: '7' });
+    gomme = lireGomme((await w.recognize(versCanvas(preparerTexte(img, ZONES.gomme, 5)))).data.text);
+  }
+  return { liste: deduireTours(numeros, temps), gomme };
+}
+export { lecteurTexte };
+
 // ---------- Fenêtre ----------
-function fenetre(titre, surFermeture) {
+export function fenetre(titre, surFermeture) {
   const corps = h('div', { class: 'fenetre-corps' });
   const fond = h('div', { class: 'fenetre-fond', role: 'dialog', 'aria-modal': 'true', 'aria-label': titre },
     h('div', { class: 'fenetre' },
@@ -83,7 +110,7 @@ async function chargerImage(fichier) {
 }
 
 // Photo : on touche les 4 coins de l'image de la télé.
-function choisirCoins(corps, source) {
+export function choisirCoins(corps, source, options = {}) {
   return new Promise(ok => {
     const coins = [];
     const NOMS = ['en haut à gauche', 'en haut à droite', 'en bas à droite', 'en bas à gauche'];
@@ -108,12 +135,12 @@ function choisirCoins(corps, source) {
       coins.push([((e.clientX - b.left) / b.width) * source.width, ((e.clientY - b.top) / b.height) * source.height]);
       dessiner();
     });
-    const ok4 = h('button', { class: 'principal', onclick: () => ok(coins) }, 'Lire');
+    const ok4 = h('button', { class: 'principal', onclick: () => ok(coins) }, options.ok || 'Lire');
     corps.replaceChildren(
-      h('p', { class: 'aide' }, "C'est une photo de l'écran : pour la redresser, touche les 4 coins de l'image du jeu, dans l'ordre."),
+      h('p', { class: 'aide' }, options.aide || "C'est une photo de l'écran : pour la redresser, touche les 4 coins de l'image du jeu, dans l'ordre."),
       consigne, vue,
       h('div', { class: 'boutons' }, h('button', { onclick: () => { coins.length = 0; dessiner(); } }, 'Recommencer'), ok4,
-        h('button', { class: 'discret', onclick: () => ok(null) }, "C'est une capture")));
+        options.sansCapture ? null : h('button', { class: 'discret', onclick: () => ok(null) }, "C'est une capture")));
     dessiner();
   });
 }

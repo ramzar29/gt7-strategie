@@ -41,7 +41,7 @@ export function charger() {
     if (d && d.format === 'gt7-strategie' && Array.isArray(d.courses) && d.courses.length) return reparer(d);
   } catch { /* données illisibles : on repart */ }
   const c = courseExemple();
-  return { format: 'gt7-strategie', version: 1, active: c.id, courses: [c], puits: {}, perso: { pistes: [], layouts: {} } };
+  return { format: 'gt7-strategie', version: 1, active: c.id, courses: [c], puits: {}, perso: { pistes: [], layouts: {} }, modeCourse: { seuil: '5', intervalle: '15' } };
 }
 
 // Ajoute les champs manquants (fichier plus ancien ou importé).
@@ -57,6 +57,8 @@ export function reparer(d) {
   // 0.5.0 : temps aux puits par piste / tracé, et pistes ou tracés ajoutés à la main
   d.puits = d.puits && typeof d.puits === 'object' ? d.puits : {};
   d.perso = { pistes: d.perso?.pistes || [], layouts: d.perso?.layouts || {} };
+  // 0.10.0 : réglages du mode course (seuil de changement de stratégie en s, intervalle des photos en s)
+  d.modeCourse = { seuil: '5', intervalle: '15', ...(d.modeCourse && typeof d.modeCourse === 'object' ? d.modeCourse : {}) };
   return migrerPistes(d);   // 0.7.0 : nouvelle liste des pistes et tracés (ceux de 0.5.x sont déplacés)
 }
 
@@ -69,6 +71,7 @@ export function fusionnerReglages(D, d) {
     if (String(e?.tous ?? '').trim()) m.tous = e.tous;
     for (const [l, v] of Object.entries(e?.layouts || {})) if (String(v ?? '').trim()) m.layouts[l] = v;
   }
+  for (const k of ['seuil', 'intervalle']) if (String(d.modeCourse?.[k] ?? '').trim()) (D.modeCourse ||= {})[k] = d.modeCourse[k];
   for (const p of d.perso?.pistes || []) if (!D.perso.pistes.some(x => x.id === p.id)) D.perso.pistes.push(p);
   for (const [k, liste] of Object.entries(d.perso?.layouts || {})) {
     const m = (D.perso.layouts[k] ||= []);

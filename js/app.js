@@ -5,6 +5,7 @@ import { listePistes, puitsPour } from './pistes.js';
 import { h, s, toast, fr, icone, libelle, pastille, classeGomme, aide, compteur } from './ui.js';
 import { VERSION } from './version.js';
 import { boutonLecture, boutonLectureMultiple } from './lecture-ecran.js';
+import { ouvrirModeCourse, REGLAGES_MODE } from './mode-course.js';
 
 let D = charger();
 sauver(D); // le premier lancement garde la course d'exemple
@@ -343,6 +344,12 @@ function ecranParametres() {
   ];
 
   return [
+    carte('Mode course',
+      ligneReglage('Proposer une autre stratégie si plus rapide de', compteur({ valeur: D.modeCourse.seuil, lire: lireNombre, min: 0, pas: 1, unite: 's',
+        indice: REGLAGES_MODE.seuil, etiquette: 'Seuil de changement de stratégie', ecrire: v => { D.modeCourse.seuil = v; enregistrer(); } })),
+      h('span', { class: 'etiquette' }, 'Une photo toutes les'),
+      segments(D.modeCourse, 'intervalle', [['10', '10 s'], ['15', '15 s'], ['30', '30 s']], REGLAGES_MODE.intervalle),
+      aide('Le mode course se lance depuis l’onglet Stratégie.', "Le téléphone filme la télé : à chaque photo, l'app lit le tour en cours et le dernier temps, puis refait le calcul à chaque nouveau tour. La proposition de changer de stratégie reste 1 minute à l'écran.")),
     recherche,
     carte('Temps perdu aux puits',
       aide('Tour avec arrêt − tour normal, sans rien changer.',
@@ -510,7 +517,10 @@ function ecranStrategie() {
     }, 300);
   };
   relancer();
-  return [carteValeurs(c, relancer), zone];
+  const boutonDirect = h('button', { class: 'principal mode-course-bouton', onclick: () => ouvrirModeCourse({
+    c, D, strategies: resultats && !resultats.erreur ? resultats.strategies : [], params: () => parametres(c), enregistrer, nouvelId: id,
+    fini: () => { resultats = null; tout(); } }) }, libelle('photo', 'Mode course (temps réel)'));
+  return [boutonDirect, carteValeurs(c, relancer), zone];
 }
 
 // Résumé en lecture seule de ce que le calcul utilise (refait à chaque correction à la main).
