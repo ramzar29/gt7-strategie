@@ -109,6 +109,36 @@ export function mesurerEssence(img) {
   return Math.round(((180 - dernier) / 180) * 100);
 }
 
+// Zone autour de la jauge d'essence (pour la placer à la main quand la lecture échoue).
+export const ZONE_JAUGE = { x0: 465, y0: 970, x1: 625, y1: 1065 };
+
+// Découpe la zone de la jauge d'essence de l'image → { width, height, data }.
+export function rognerJauge(img) {
+  const sx = img.width / REF.w, sy = img.height / REF.h;
+  const x0 = Math.max(0, Math.round(ZONE_JAUGE.x0 * sx)), y0 = Math.max(0, Math.round(ZONE_JAUGE.y0 * sy));
+  const w = Math.max(1, Math.min(img.width - x0, Math.round((ZONE_JAUGE.x1 - ZONE_JAUGE.x0) * sx)));
+  const hh = Math.max(1, Math.min(img.height - y0, Math.round((ZONE_JAUGE.y1 - ZONE_JAUGE.y0) * sy)));
+  const data = new Uint8ClampedArray(w * hh * 4);
+  for (let y = 0; y < hh; y++) {
+    const debut = ((y0 + y) * img.width + x0) * 4;
+    data.set(img.data.subarray(debut, debut + w * 4), y * w * 4);
+  }
+  return { width: w, height: hh, data };
+}
+
+// Point de la jauge (en pixels de l'image de référence 2000 × 1125) → essence en %.
+// E = à gauche (0 %), F = à droite (100 %) ; un point sous la ligne du centre compte pour le bout le plus proche.
+export function pourcentDepuisPoint(x, y) {
+  const a = (Math.atan2(ARC.cy - y, x - ARC.cx) * 180) / Math.PI;   // 0 à 180 au-dessus du centre
+  const sur = a >= 0 ? a : a < -90 ? 180 : 0;
+  return Math.round(((180 - sur) / 180) * 100);
+}
+// Essence en % → point de la jauge à la distance r du centre (r par défaut : sur l'arc).
+export function pointDuPourcent(p, r = ARC.r) {
+  const t = ((180 - p * 1.8) * Math.PI) / 180;
+  return { x: ARC.cx + r * Math.cos(t), y: ARC.cy - r * Math.sin(t) };
+}
+
 // Transforme une zone de texte en texte noir sur fond blanc, agrandie (pour la lecture du texte).
 // clair = texte blanc sur fond sombre ; sinon texte foncé sur fond clair. Rend { width, height, data }.
 export function preparerTexte(img, zone, agrandir = 3, clair = true, seuil = clair ? 150 : 110) {

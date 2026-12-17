@@ -173,3 +173,33 @@ details.corriger > summary { cursor: pointer; color: #338ced; padding: .4em 0; }
 .etiquette-completer { margin-left: .5em; padding: .05em .45em; border-radius: 6px; background: #d33; color: #fff; font-size: .75em; }
 .de-cote .gomme-de-cote { margin-right: .8em; }
 .de-cote .gomme-de-cote .lien { margin-left: .3em; }
+
+/* 0.4.0 : plusieurs relais d'un coup */
+.groupe .tete-relais { align-items: center; }
+.titre-groupe { white-space: nowrap; }
+.capture { display: grid; grid-template-columns: 96px 1fr; gap: 8px; padding: 8px 0; border-top: 1px solid var(--bord); }
+.capture .mini { cursor: zoom-in; align-self: start; }
+.capture .mini canvas { width: 100%; height: auto; display: block; border-radius: 6px; }
+.capture.agrandie { grid-template-columns: 1fr; }
+.capture.agrandie .mini { cursor: zoom-out; }
+.capture-champs { min-width: 0; display: grid; gap: 6px; }
+.capture-champs .deux { gap: 8px; }
+.capture-champs .quatre { margin: 0; }
+.capture-champs .aide { margin: 0 0 2px; word-break: break-all; }
+.case-temps.exclu b { text-decoration: line-through; color: var(--texte-2); }
+
+/* 0.6.0 : jauge d'essence à placer à la main */
+.vue-jauge { width: 100%; height: auto; display: block; border-radius: 8px; background: #000; touch-action: none; cursor: crosshair; }
+.reglage-jauge { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; margin: 10px 0; }
+.reglage-jauge input[type=range] { width: 100%; }
+.valeur-jauge { font-size: 28px; }
+.centre { text-align: center; }
+.capture-champs .deux > .bas { align-self: end; }
+
+/* 0.5.0 : choix de la piste, écran Paramètres */
+.piste { border-top: 1px solid var(--bord); padding: 2px 0 6px; }
+.piste > summary { cursor: pointer; padding: 10px 0; display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
+.piste > summary .valeur { color: var(--accent); font-size: 13px; white-space: nowrap; }
+.piste .saisie input { max-width: 7em; text-align: right; }
+.ligne-puits { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; margin: 6px 0; }
+.ligne-puits .saisie input { width: 6.5em; text-align: right; }

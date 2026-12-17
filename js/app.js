@@ -1,9 +1,10 @@
-// GT7 Stratégie : écrans Course, Relevés et Stratégie.
+// GT7 Stratégie : écrans Course, Relevés, Stratégie et Paramètres.
 import { GOMMES, nomGomme, lireTemps, ecrireTemps, lireNombre, analyserGomme, vieMax, chercherStrategies, resumeStrategie } from './calc.js';
-import { charger, sauver, nouvelleCourse, courseExemple, reparer, id } from './stockage.js';
+import { charger, sauver, nouvelleCourse, courseExemple, reparer, fusionnerReglages, id } from './stockage.js';
+import { listePistes, puitsPour } from './pistes.js';
 import { h, s, toast, fr } from './ui.js';
 import { VERSION } from './version.js';
-import { boutonLecture } from './lecture-ecran.js';
+import { boutonLecture, boutonLectureMultiple } from './lecture-ecran.js';
 
 let D = charger();
 sauver(D); // le premier lancement garde la course d'exemple
@@ -49,7 +50,7 @@ function parametres(c) {
     mode: c.mode === 'duree' ? 'duree' : 'tours', tours: lireNombre(c.tours), duree: lireNombre(c.duree),
     gommes, conso: lireNombre(c.conso) ?? consoAuto(c),
     essenceDepart: lireNombre(c.essenceDepart) ?? 100, ravitaillement: lireNombre(c.ravitaillement),
-    pertePuits: lireNombre(c.pertePuits) ?? 0, tempsPneus: lireNombre(c.tempsPneus) ?? 0,
+    pertePuits: lireNombre(c.pertePuits) ?? puitsPour(D.puits, c.piste, c.layout).valeur ?? 0, tempsPneus: lireNombre(c.tempsPneus) ?? 0,
     seuilPneu: lireNombre(c.seuilPneu) ?? 0, margeEssence: lireNombre(c.margeEssence) ?? 0,
     gommesMin: lireNombre(c.gommesMin) ?? 1, arretsMin: lireNombre(c.arretsMin) ?? 0, nbResultats: 8,
   };
@@ -99,7 +100,7 @@ function dessinerEntete() {
       })));
 }
 
-const ONGLETS = [['course', '🏁', 'Course'], ['releves', '📋', 'Relevés'], ['strategie', '🏆', 'Stratégie']];
+const ONGLETS = [['course', '🏁', 'Course'], ['releves', '📋', 'Relevés'], ['strategie', '🏆', 'Stratégie'], ['parametres', '⚙️', 'Paramètres']];
 function dessinerOnglets() {
   document.getElementById('onglets').replaceChildren(...ONGLETS.map(([k, i, t]) =>
     h('button', { class: 'onglet' + (k === onglet ? ' actif' : ''), onclick: () => { onglet = k; resultats = null; localStorage.setItem('gt7-onglet', k); tout(); } },
@@ -109,7 +110,7 @@ function dessinerOnglets() {
 function tout() {
   dessinerEntete(); dessinerOnglets();
   const ecran = document.getElementById('ecran');
-  ecran.replaceChildren(...({ course: ecranCourse, releves: ecranReleves, strategie: ecranStrategie }[onglet] || ecranCourse)());
+  ecran.replaceChildren(...({ course: ecranCourse, releves: ecranReleves, strategie: ecranStrategie, parametres: ecranParametres }[onglet] || ecranCourse)());
   window.scrollTo(0, 0);
 }
 
@@ -155,10 +156,37 @@ const carte = (titre, ...contenu) => h('section', { class: 'carte' }, titre ? h(
 
 // ---------- Écran Course ----------
 
+// Deux listes : la piste, puis son tracé (layout). Choisir une piste prend son premier tracé ; une course sans nom prend le nom de la piste.
+function choixPiste(c) {
+  const pistes = listePistes(D.perso);
+  const p = pistes.find(x => x.id === c.piste);
+  if (c.piste && !p) { c.piste = ''; c.layout = ''; }   // piste ajoutée à la main puis retirée
+  if (p && !p.layouts.some(l => l.id === c.layout)) c.layout = p.layouts[0].id;
+  const choisir = () => { enregistrer(); tout(); };
+  return h('div', {},
+    h('label', { class: 'champ' }, h('span', { class: 'etiquette' }, 'Piste'),
+      h('select', { 'aria-label': 'Piste', onchange: e => {
+        c.piste = e.target.value;
+        const n = pistes.find(x => x.id === c.piste);
+        c.layout = n ? n.layouts[0].id : '';
+        if (n && (!c.nom.trim() || c.nom === 'Nouvelle course')) c.nom = n.nom;
+        choisir();
+      } }, h('option', { value: '' }, '— Choisir une piste —'),
+      pistes.map(x => h('option', { value: x.id, selected: x.id === c.piste }, x.nom)))),
+    h('label', { class: 'champ' }, h('span', { class: 'etiquette' }, 'Tracé (layout)'),
+      h('select', { 'aria-label': 'Tracé', disabled: !p, onchange: e => { c.layout = e.target.value; choisir(); } },
+        p ? p.layouts.map(l => h('option', { value: l.id, selected: l.id === c.layout }, l.nom)) : h('option', { value: '' }, '—'))));
+}
+
 function ecranCourse() {
   const c = course();
+  const puits = puitsPour(D.puits, c.piste, c.layout);
+  const aidePuits = "Tour avec arrêt − tour normal, sans rien changer ni mettre d'essence. " + (puits.valeur !== null
+    ? `Vide = ${fr(puits.valeur, 1)} s, réglé dans Paramètres pour ${puits.source === 'layout' ? 'ce tracé' : 'cette piste'}.`
+    : 'Vide = 0 s. Tu peux régler un temps par piste dans Paramètres.');
   return [
     carte('Course',
+      choixPiste(c),
       champ(c, 'nom', 'Nom (voiture, piste)', null, { texte: true, indice: 'ex. RC F GT3, Mount Panorama', apres: dessinerEntete }),
       longueur(c),
       h('div', { class: 'deux' },
@@ -169,7 +197,7 @@ function ecranCourse() {
       champ(c, 'arretsMin', 'Arrêts obligatoires au minimum', "S'arrêter sans rien faire compte comme un arrêt.", { unite: 'arrêts', indice: '0' }),
       champ(c, 'essenceDepart', 'Essence au départ', null, { unite: '%' })),
     carte('Arrêt aux puits',
-      champ(c, 'pertePuits', 'Temps perdu à passer par les puits', "Tour avec arrêt − tour normal, sans rien changer ni mettre d'essence.", { unite: 's' }),
+      champ(c, 'pertePuits', 'Temps perdu à passer par les puits', aidePuits, { unite: 's', indice: puits.valeur !== null ? fr(puits.valeur, 1) : '' }),
       champ(c, 'tempsPneus', 'Changement des 4 pneus', null, { unite: 's' }),
       champ(c, 'ravitaillement', "Vitesse d'ajout d'essence", 'Chronomètre un plein : % ajoutés ÷ secondes.', { unite: '%/s' }),
       h('p', { class: 'aide' }, "À chaque arrêt : essence, pneus, les deux (l'un après l'autre, les durées s'additionnent) ou rien.")),
@@ -200,10 +228,112 @@ function importer() {
       if (d.format !== 'gt7-strategie' || !Array.isArray(d.courses)) throw new Error('format');
       // Ajoute les courses du fichier (une course déjà là avec le même identifiant est remplacée).
       for (const c of reparer(d).courses) { D.courses = D.courses.filter(x => x.id !== c.id); D.courses.push(c); }
+      fusionnerReglages(D, d);
       D.active = d.courses[0].id; enregistrer(); resultats = null; tout(); toast(`${d.courses.length} course(s) importée(s)`);
     } catch { alert("Ce fichier n'est pas une sauvegarde de GT7 Stratégie."); }
   } });
   f.click();
+}
+
+// ---------- Écran Paramètres : temps perdu aux puits, par piste et par tracé ----------
+
+const sansAccent = t => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+
+function ecranParametres() {
+  const c = course();
+  const pistes = listePistes(D.perso);
+  const rester = () => { const y = window.scrollY; tout(); window.scrollTo(0, y); };
+
+  // cle null = toute la piste ; sinon l'identifiant du tracé
+  const ecrirePuits = (pisteId, cle, valeur) => {
+    const e = (D.puits[pisteId] ||= { tous: '', layouts: {} });
+    e.layouts ||= {};
+    if (cle === null) e.tous = valeur; else e.layouts[cle] = valeur;
+    resultats = null; enregistrer();
+  };
+  const saisie = (valeur, indice, ecrire) => {
+    const e = h('input', { type: 'text', inputmode: 'decimal', value: valeur ?? '', placeholder: indice,
+      oninput: ev => { ecrire(ev.target.value); verifier(); } });
+    const verifier = () => e.classList.toggle('invalide', e.value.trim() !== '' && lireNombre(e.value) === null);
+    verifier();
+    return e;
+  };
+
+  const cartePiste = p => {
+    const e = D.puits[p.id] || {};
+    const resume = h('span', { class: 'valeur' });
+    const entreesTraces = [];
+    const maj = () => {
+      const t = lireNombre(D.puits[p.id]?.tous);
+      const n = Object.values(D.puits[p.id]?.layouts || {}).filter(v => lireNombre(v) !== null).length;
+      resume.textContent = [t !== null ? `${fr(t, 1)} s` : null, n ? `${n} tracé${n > 1 ? 's' : ''} à part` : null].filter(Boolean).join(' · ');
+      for (const x of entreesTraces) x.placeholder = t !== null ? fr(t, 1) : '–';
+    };
+    const tous = h('label', { class: 'champ' }, h('span', { class: 'etiquette' }, p.layouts.length > 1 ? 'Toute la piste (tous les tracés)' : 'Temps perdu aux puits'),
+      h('span', { class: 'saisie' }, saisie(e.tous, '25', v => { ecrirePuits(p.id, null, v); maj(); }), h('span', { class: 'unite' }, 's')));
+    const traces = p.layouts.length > 1 ? p.layouts.map(l => {
+      const entree = saisie(e.layouts?.[l.id], '–', v => { ecrirePuits(p.id, l.id, v); maj(); });
+      entreesTraces.push(entree);
+      return h('label', { class: 'ligne-puits' }, h('span', {}, l.nom), h('span', { class: 'saisie' }, entree, h('span', { class: 'unite' }, 's')));
+    }) : [];
+    maj();
+    return h('details', { class: 'piste', open: p.id === c.piste },
+      h('summary', {}, h('span', {}, p.nom), resume),
+      tous,
+      traces.length ? h('p', { class: 'aide' }, 'Un temps tapé sur un tracé ne change que ce tracé. Vide = celui de la piste.') : null,
+      ...traces);
+  };
+
+  const liste = h('div', {});
+  const dessinerListe = filtre => {
+    const f = sansAccent(filtre.trim());
+    const vues = pistes.filter(p => !f || sansAccent(p.nom).includes(f));
+    liste.replaceChildren(...(vues.length ? vues.map(cartePiste) : [h('p', { class: 'aide' }, 'Aucune piste ne correspond.')]));
+  };
+  dessinerListe('');
+  const recherche = h('input', { type: 'text', placeholder: 'Chercher une piste…', 'aria-label': 'Chercher une piste', oninput: e => dessinerListe(e.target.value) });
+
+  // Compléter la liste : une piste ou un tracé qui manque.
+  const nomPiste = h('input', { type: 'text', placeholder: 'Nom de la piste', 'aria-label': 'Nom de la piste à ajouter' });
+  const choixPisteAjout = h('select', { 'aria-label': 'Piste du tracé à ajouter' }, pistes.map(p => h('option', { value: p.id, selected: p.id === c.piste }, p.nom)));
+  const nomTrace = h('input', { type: 'text', placeholder: 'Nom du tracé', 'aria-label': 'Nom du tracé à ajouter' });
+  const ajouterPiste = () => {
+    const nom = nomPiste.value.trim();
+    if (!nom) { toast('Écris le nom de la piste'); return; }
+    if (pistes.some(p => sansAccent(p.nom) === sansAccent(nom))) { toast('Cette piste existe déjà'); return; }
+    D.perso.pistes.push({ id: id(), nom }); enregistrer(); rester(); toast('Piste ajoutée');
+  };
+  const ajouterTrace = () => {
+    const nom = nomTrace.value.trim(), p = pistes.find(x => x.id === choixPisteAjout.value);
+    if (!p) return;
+    if (!nom) { toast('Écris le nom du tracé'); return; }
+    if (p.layouts.some(l => sansAccent(l.nom) === sansAccent(nom))) { toast('Ce tracé existe déjà'); return; }
+    (D.perso.layouts[p.id] ||= []).push({ id: id(), nom }); enregistrer(); rester(); toast('Tracé ajouté');
+  };
+  const nomDe = pid => pistes.find(p => p.id === pid)?.nom || '?';
+  const siens = [
+    ...D.perso.pistes.map(p => ({ texte: `${p.nom} (piste ajoutée)`, retirer: () => {
+      D.perso.pistes = D.perso.pistes.filter(x => x.id !== p.id); delete D.perso.layouts[p.id]; delete D.puits[p.id]; } })),
+    ...Object.entries(D.perso.layouts).flatMap(([pid, ls]) => ls.map(l => ({ texte: `${nomDe(pid)} : ${l.nom}`, retirer: () => {
+      D.perso.layouts[pid] = ls.filter(x => x.id !== l.id); if (D.puits[pid]?.layouts) delete D.puits[pid].layouts[l.id]; } }))),
+  ];
+
+  return [
+    carte('Temps perdu aux puits',
+      h('p', { class: 'aide' }, "Tour avec arrêt − tour normal, sans rien changer ni mettre d'essence. Un temps mis sur une piste vaut pour tous ses tracés ; tape un temps sur un tracé pour le changer seulement pour lui."),
+      h('p', { class: 'aide' }, "Dans l'écran Course, le champ « Temps perdu à passer par les puits » reprend ce temps quand il est vide."),
+      recherche, liste),
+    carte('Il manque une piste ou un tracé ?',
+      h('label', { class: 'champ' }, h('span', { class: 'etiquette' }, 'Ajouter une piste'), nomPiste),
+      h('div', { class: 'boutons' }, h('button', { onclick: ajouterPiste }, '＋ Ajouter la piste')),
+      h('label', { class: 'champ' }, h('span', { class: 'etiquette' }, 'Ajouter un tracé à une piste'), choixPisteAjout),
+      h('label', { class: 'champ' }, nomTrace),
+      h('div', { class: 'boutons' }, h('button', { onclick: ajouterTrace }, '＋ Ajouter le tracé')),
+      siens.length ? h('ul', { class: 'resume-gommes' }, siens.map(x => h('li', {}, h('span', { class: 'texte' }, x.texte),
+        h('button', { class: 'retirer', 'aria-label': `Retirer ${x.texte}`, title: 'Retirer',
+          onclick: () => { if (!confirm(`Retirer « ${x.texte} » ?`)) return; x.retirer(); enregistrer(); rester(); } }, '✕')))) : null),
+    h('p', { class: 'pied' }, `GT7 Stratégie · ${VERSION}`),
+  ];
 }
 
 // ---------- Écran Relevés ----------
@@ -222,6 +352,7 @@ function ecranReleves() {
     h('p', { class: 'explication' }, 'Un relais = des tours sur les mêmes pneus. ',
       h('b', {}, 'Tour 0'), ' = départ, pneus neufs. Usure et essence = ce qui reste ', h('b', {}, 'à la fin'),
       ' du tour. Coche ', h('b', {}, 'Excl.'), " pour un tour gâché (départ arrêté, trafic, sortie) : son temps n'est pas utilisé."),
+    h('div', { class: 'boutons' }, boutonLectureMultiple(c, enregistrer, () => { resultats = null; tout(); })),
     ...cartes,
     h('div', { class: 'boutons' }, h('button', { class: 'principal', onclick: () => {
       c.relais.push({ id: id(), gomme: c.relais.at(-1)?.gomme || 'RM', note: '', lignes: [

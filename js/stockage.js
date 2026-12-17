@@ -1,7 +1,9 @@
 // Données gardées dans le navigateur (localStorage), en un seul objet JSON.
-// { format: 'gt7-strategie', version: 1, active: id, courses: [course…] }
-// course = réglages (textes tels que tapés) + manuels { gomme: { tempsNeuf, perte, usure } } + exclues [gommes]
+// { format: 'gt7-strategie', version: 1, active: id, courses: [course…], puits: {…}, perso: {…} }  (puits et perso : voir pistes.js)
+// course = réglages (textes tels que tapés), dont piste et layout (identifiants de pistes.js) + manuels { gomme: { tempsNeuf, perte, usure } } + exclues [gommes]
 //          + relais [{ id, gomme, note, lignes: [{ tour, temps, essence, usure: [AvG, AvD, ArG, ArD], exclu }] }]
+
+import { migrerPistes } from './pistes.js';
 
 const CLE = 'gt7-strategie';
 
@@ -9,7 +11,7 @@ export const id = () => Math.random().toString(36).slice(2, 10);
 
 export function nouvelleCourse(nom = 'Nouvelle course') {
   return {
-    id: id(), nom, mode: 'tours', tours: '20', duree: '', multUsure: '', multEssence: '', gommesMin: '1', arretsMin: '0',
+    id: id(), nom, piste: '', layout: '', mode: 'tours', tours: '20', duree: '', multUsure: '', multEssence: '', gommesMin: '1', arretsMin: '0',
     essenceDepart: '100', pertePuits: '', tempsPneus: '', ravitaillement: '',
     seuilPneu: '10', margeEssence: '2', conso: '', manuels: {}, exclues: [], relais: [],
   };
@@ -39,7 +41,7 @@ export function charger() {
     if (d && d.format === 'gt7-strategie' && Array.isArray(d.courses) && d.courses.length) return reparer(d);
   } catch { /* données illisibles : on repart */ }
   const c = courseExemple();
-  return { format: 'gt7-strategie', version: 1, active: c.id, courses: [c] };
+  return { format: 'gt7-strategie', version: 1, active: c.id, courses: [c], puits: {}, perso: { pistes: [], layouts: {} } };
 }
 
 // Ajoute les champs manquants (fichier plus ancien ou importé).
@@ -52,7 +54,20 @@ export function reparer(d) {
     return n;
   });
   if (!d.courses.some(c => c.id === d.active)) d.active = d.courses[0].id;
-  return d;
+  // 0.5.0 : temps aux puits par piste / tracé, et pistes ou tracés ajoutés à la main
+  d.puits = d.puits && typeof d.puits === 'object' ? d.puits : {};
+  d.perso = { pistes: d.perso?.pistes || [], layouts: d.perso?.layouts || {} };
+  return migrerPistes(d);   // 0.7.0 : nouvelle liste des pistes et tracés (ceux de 0.5.x sont déplacés)
+}
+
+// Reprend les réglages (temps aux puits, pistes ajoutées) d'un fichier importé ; ceux du fichier gagnent.
+export function fusionnerReglages(D, d) {
+  Object.assign(D.puits, d.puits || {});
+  for (const p of d.perso?.pistes || []) if (!D.perso.pistes.some(x => x.id === p.id)) D.perso.pistes.push(p);
+  for (const [k, liste] of Object.entries(d.perso?.layouts || {})) {
+    const m = (D.perso.layouts[k] ||= []);
+    for (const l of liste) if (!m.some(x => x.id === l.id)) m.push(l);
+  }
 }
 
 export function sauver(d) {
