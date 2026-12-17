@@ -5,7 +5,7 @@ import { mesurerPneus, mesurerEssence, preparerTexte, lireGomme, redresser, estC
 import { lireNombre, nomGomme, GOMMES } from './calc.js';
 import { grouper, consensusTemps, estimerDebuts, lignesDuGroupe, fusionner, gommeDuGroupe, essenceRemonte } from './groupes.js';
 import { id } from './stockage.js';
-import { h, toast, libelle, pastille } from './ui.js';
+import { h, toast, libelle, pastille, icone } from './ui.js';
 
 const TESSERACT = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
 const PNEUS = ['AvG', 'AvD', 'ArG', 'ArD'];
@@ -59,7 +59,7 @@ function fenetre(titre, surFermeture) {
   const corps = h('div', { class: 'fenetre-corps' });
   const fond = h('div', { class: 'fenetre-fond', role: 'dialog', 'aria-modal': 'true', 'aria-label': titre },
     h('div', { class: 'fenetre' },
-      h('div', { class: 'fenetre-tete' }, h('h2', {}, titre), h('button', { class: 'icone', 'aria-label': 'Fermer', onclick: () => fermer() }, '✕')),
+      h('div', { class: 'fenetre-tete' }, h('h2', {}, titre), h('button', { class: 'icone', 'aria-label': 'Fermer', onclick: () => fermer() }, icone('fermer'))),
       corps));
   const fermer = () => {
     if (!fond.isConnected) return;
@@ -262,7 +262,7 @@ function lireUneImage(r, fichier, numero, total, enregistrer) {
       h('div', { class: 'quatre' }, champsPneus.map((c, i) => h('label', {}, h('span', { class: 'aide' }, PNEUS[i]), c))),
       h('label', { class: 'champ' }, h('span', { class: 'etiquette' }, 'Essence (% qui reste)'), champEss),
       h('div', { class: 'boutons' }, boutonJauge(jaugeDe(img), champEss, essence === null)),
-      pneus.includes(null) || essence === null ? h('p', { class: 'avertissement' }, `⚠️ Une jauge n’a pas été trouvée : vérifie ou tape la valeur.${essence === null ? ' Pour l’essence, place la jauge à la main avec le bouton.' : ''}`) : null,
+      pneus.includes(null) || essence === null ? h('p', { class: 'avertissement' }, `Une jauge n’a pas été trouvée : vérifie ou tape la valeur.${essence === null ? ' Pour l’essence, place la jauge à la main avec le bouton.' : ''}`) : null,
       zoneGomme,
       h('span', { class: 'etiquette' }, 'Temps au tour lus'), zoneTemps,
       h('div', { class: 'boutons' }, h('button', { class: 'principal', onclick: ajouter }, 'Ajouter au relais'),
@@ -273,8 +273,9 @@ function lireUneImage(r, fichier, numero, total, enregistrer) {
       const t = await lireTexte(img, texte => { zoneTemps.textContent = texte; });
       liste = t.liste;
       if (liste.tourEnCours !== null && !enCours.value) { enCours.value = String(liste.tourEnCours); majNote(); }
+      zoneGomme.classList.toggle('avertissement', !!t.gomme && t.gomme !== r.gomme);
       zoneGomme.textContent = t.gomme
-        ? (t.gomme === r.gomme ? `Gomme lue : ${t.gomme} (${nomGomme(t.gomme)}).` : `⚠️ Gomme lue : ${t.gomme}, mais ce relais est en ${r.gomme}.`)
+        ? (t.gomme === r.gomme ? `Gomme lue : ${t.gomme} (${nomGomme(t.gomme)}).` : `Gomme lue : ${t.gomme}, mais ce relais est en ${r.gomme}.`)
         : '';
       if (!liste.tours.length) zoneTemps.replaceChildren('Aucun temps lu sur cette image.');
       else zoneTemps.replaceChildren(h('div', { class: 'liste-temps' }, liste.tours.map(x => {
@@ -483,7 +484,7 @@ export function bilan(corps, fermer, c, captures, echecs, texte, enregistrer, ap
             oninput: e => { g.p = e.target.value; majTemps(); } }))),
       existant ? null : c.relais.some(r => !departConnu(r))
         ? h('p', { class: 'aide' }, 'Un relais tapé à la main ne peut pas recevoir de captures : son tour de départ dans la course n’est pas connu.') : null,
-      avert.map(a => h('p', { class: 'avertissement' }, `⚠️ ${a}`)),
+      avert.map(a => h('p', { class: 'avertissement' }, `${a}`)),
       ...caps.map(x => ligneCapture(x, liste)),
       h('span', { class: 'etiquette' }, 'Temps au tour'), zone);
   };
@@ -517,8 +518,8 @@ export function bilan(corps, fermer, c, captures, echecs, texte, enregistrer, ap
     const ecartees = captures.filter(x => !x.groupe);
     corps.replaceChildren(...[
       h('p', { class: 'aide' }, `${pl(captures.length, 'capture')} lue${captures.length > 1 ? 's' : ''}, ${pl(liste.length, 'relais')} trouvé${liste.length > 1 ? 's' : ''}. Vérifie, corrige si besoin, puis ajoute.`),
-      texte.ok ? null : h('p', { class: 'avertissement' }, '⚠️ La lecture du texte (tours, temps, gomme) n’a pas marché, sûrement pas d’Internet : tape le tour en cours de chaque capture.'),
-      echecs.length ? h('p', { class: 'avertissement' }, `⚠️ Image non lue : ${echecs.join(', ')}`) : null,
+      texte.ok ? null : h('p', { class: 'avertissement' }, 'La lecture du texte (tours, temps, gomme) n’a pas marché, sûrement pas d’Internet : tape le tour en cours de chaque capture.'),
+      echecs.length ? h('p', { class: 'avertissement' }, `Image non lue : ${echecs.join(', ')}`) : null,
       ...liste.map((g, i) => carteGroupe(g, i, liste)),
       ecartees.length ? h('section', { class: 'carte' }, h('h2', {}, 'Captures non utilisées'),
         h('p', { class: 'aide' }, 'Choisis un relais pour les utiliser (tape d’abord leur tour en cours s’il manque).'),

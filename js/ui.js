@@ -36,6 +36,12 @@ const ICONES = {
   jauge: ['M4 17a8 8 0 1 1 16 0', 'M12 17l4-5'],
   arret: ['M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.5-.5-.5-2.5z'],
   fermer: ['M6 6l12 12', 'M18 6L6 18'],
+  moins: ['M5 12h14'],
+  loupe: ['M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z', 'M20 20l-4-4'],
+  info: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', 'M12 11v5', 'M12 7.5h.01'],
+  exporter: ['M12 4v11', 'M7 10l5 5 5-5', 'M5 20h14'],
+  importer: ['M12 15V4', 'M7 9l5-5 5 5', 'M5 20h14'],
+  chevron: ['M9 6l6 6-6 6'],
 };
 export function icone(nom) {
   return s('svg', { viewBox: '0 0 24 24', class: 'icone-svg', 'aria-hidden': 'true' }, (ICONES[nom] || []).map(d => s('path', { d })));
@@ -54,6 +60,32 @@ export function pastille(code, taille = '', memes = false, titre = '') {
 }
 // Classe de couleur d'une gomme (pour la barre des relais).
 export const classeGomme = code => (code === 'W' ? 'd-w' : code === 'IM' ? 'd-i' : `d-${String(code || ' ').slice(-1).toLowerCase()}`);
+
+// Aide d'une ligne ; le reste s'ouvre avec le bouton ⓘ.
+export function aide(courte, longue) {
+  if (!longue) return h('p', { class: 'aide' }, courte);
+  const plus = h('span', { class: 'aide-plus', hidden: true }, ' ', longue);
+  const b = h('button', { type: 'button', class: 'info', 'aria-label': "Plus d'explications", 'aria-expanded': 'false',
+    onclick: () => { plus.hidden = !plus.hidden; b.setAttribute('aria-expanded', String(!plus.hidden)); } }, icone('info'));
+  return h('p', { class: 'aide' }, courte, b, plus);
+}
+
+// Nombre avec boutons − / + autour (on peut aussi taper). lire/ecrire : valeur texte ; apres : à chaque changement.
+export function compteur({ valeur, ecrire, pas = 1, min = 0, unite = '', indice = '', etiquette = '', lire, apres }) {
+  const entree = h('input', { type: 'text', inputmode: 'decimal', value: valeur ?? '', placeholder: indice, 'aria-label': etiquette,
+    oninput: e => { ecrire(e.target.value); marquer(); apres?.(); } });
+  const marquer = () => entree.classList.toggle('invalide', entree.value.trim() !== '' && lire(entree.value) === null);
+  marquer();
+  const changer = sens => () => {
+    const v = lire(entree.value) ?? lire(indice) ?? min;
+    const n = Math.max(min, Math.round((v + sens * pas) / pas) * pas);
+    entree.value = String(n); ecrire(entree.value); marquer(); apres?.();
+  };
+  return h('div', { class: 'compteur' },
+    h('button', { type: 'button', class: 'pas', 'aria-label': `${etiquette} : moins ${pas}`, onclick: changer(-1) }, icone('moins')),
+    h('span', { class: 'compteur-valeur' }, entree, unite ? h('span', { class: 'unite' }, unite) : null),
+    h('button', { type: 'button', class: 'pas', 'aria-label': `${etiquette} : plus ${pas}`, onclick: changer(1) }, icone('plus')));
+}
 
 let minuterie;
 export function toast(texte) {

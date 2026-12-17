@@ -2,7 +2,7 @@
 import { GOMMES, nomGomme, lireTemps, ecrireTemps, lireNombre, analyserGomme, vieMax, chercherStrategies, resumeStrategie, autresOrdres } from './calc.js';
 import { charger, sauver, nouvelleCourse, courseExemple, reparer, fusionnerReglages, id } from './stockage.js';
 import { listePistes, puitsPour } from './pistes.js';
-import { h, s, toast, fr, icone, libelle, pastille, classeGomme } from './ui.js';
+import { h, s, toast, fr, icone, libelle, pastille, classeGomme, aide, compteur } from './ui.js';
 import { VERSION } from './version.js';
 import { boutonLecture, boutonLectureMultiple } from './lecture-ecran.js';
 
@@ -59,7 +59,7 @@ function parametres(c) {
 // Tours (relevés non exclus) mesurés pour une gomme : sous 3, le résultat est approximatif.
 const PEU_DE_TOURS = 3;
 const avertissement = (a, code) => a && a.nTemps < PEU_DE_TOURS
-  ? h('p', { class: 'avertissement' }, `⚠️ ${code} : ${a.nTemps} tour${a.nTemps > 1 ? 's' : ''} mesuré${a.nTemps > 1 ? 's' : ''} seulement, résultat approximatif (vise 3 à 5 tours).`)
+  ? h('p', { class: 'avertissement' }, `${code} : ${a.nTemps} tour${a.nTemps > 1 ? 's' : ''} mesuré${a.nTemps > 1 ? 's' : ''} seulement, résultat approximatif (vise 3 à 5 tours).`)
   : null;
 
 // Calcul en arrière-plan (worker) ; sans worker (vieux navigateur), calcul direct.
@@ -126,32 +126,20 @@ function champ(c, cle, etiquette, aide, opts = {}) {
     h('span', { class: 'saisie' }, entree, opts.unite ? h('span', { class: 'unite' }, opts.unite) : null),
     aide ? h('span', { class: 'aide' }, aide) : null);
 }
-function caseACocher(c, cle, etiquette, aide) {
-  return h('label', { class: 'case' }, h('input', { type: 'checkbox', checked: !!c[cle], onchange: e => { c[cle] = e.target.checked; enregistrer(); } }),
-    h('span', {}, h('span', { class: 'etiquette' }, etiquette), aide ? h('span', { class: 'aide' }, aide) : null));
-}
-function liste(c, cle, etiquette, options, aide) {
-  return h('label', { class: 'champ' }, h('span', { class: 'etiquette' }, etiquette),
-    h('select', { onchange: e => { c[cle] = e.target.value; enregistrer(); } },
-      options.map(([v, t]) => h('option', { value: v, selected: String(c[cle]) === v }, t))),
-    aide ? h('span', { class: 'aide' }, aide) : null);
-}
-// Longueur de la course : boutons Tours / Durée, puis le champ qui va avec.
-function longueur(c) {
-  const zone = h('div', {});
-  const dessiner = () => {
-    const duree = c.mode === 'duree';
-    const bouton = (mode, texte) => h('button', { type: 'button', class: 'segment' + ((c.mode || 'tours') === mode ? ' actif' : ''),
-      'aria-pressed': String((c.mode || 'tours') === mode), onclick: () => { c.mode = mode; enregistrer(); dessiner(); } }, texte);
-    zone.replaceChildren(
-      h('span', { class: 'etiquette' }, 'Longueur de la course'),
-      h('div', { class: 'segments' }, bouton('tours', 'Nombre de tours'), bouton('duree', 'Durée')),
-      duree ? champ(c, 'duree', 'Durée', 'Quand le compteur arrive à 0, on finit le tour en cours.', { unite: 'minutes' })
-        : champ(c, 'tours', 'Nombre de tours', null, { unite: 'tours' }));
-  };
+// Boutons côte à côte (un seul choisi) reliés à c[cle].
+function segments(c, cle, options, defaut, apres) {
+  const zone = h('div', { class: 'segments', style: `grid-template-columns:repeat(${options.length},1fr)` });
+  const dessiner = () => zone.replaceChildren(...options.map(([v, t]) => {
+    const actif = String(c[cle] || defaut) === v;
+    return h('button', { type: 'button', class: 'segment' + (actif ? ' actif' : ''), 'aria-pressed': String(actif),
+      onclick: () => { c[cle] = v; enregistrer(); dessiner(); apres?.(); } }, t);
+  }));
   dessiner();
-  return h('div', { class: 'champ' }, zone);
+  return zone;
 }
+// Étiquette à gauche, réglage à droite.
+const ligneReglage = (etiquette, reglage) => h('div', { class: 'ligne-reglage' }, h('span', { class: 'etiquette' }, etiquette), reglage);
+const compteurDe = (c, cle, etiquette, opts) => compteur({ valeur: c[cle], ecrire: v => { c[cle] = v; enregistrer(); }, lire: lireNombre, etiquette, ...opts });
 const carte = (titre, ...contenu) => h('section', { class: 'carte' }, titre ? h('h2', {}, titre) : null, ...contenu);
 
 // ---------- Écran Course ----------
@@ -178,39 +166,72 @@ function choixPiste(c) {
         p ? p.layouts.map(l => h('option', { value: l.id, selected: l.id === c.layout }, l.nom)) : h('option', { value: '' }, '—'))));
 }
 
+// Carte du haut : piste en grand, tracé et nom dessous ; un toucher ouvre les listes et le nom.
+let pisteOuverte = false;
+function cartePiste(c) {
+  const listes = choixPiste(c);   // corrige aussi c.layout
+  const p = listePistes(D.perso).find(x => x.id === c.piste);
+  const l = p?.layouts.find(x => x.id === c.layout);
+  const sous = h('span', { class: 'piste-sous' });
+  const majSous = () => { sous.textContent = [l && p.layouts.length > 1 ? l.nom : null, c.nom && c.nom !== p?.nom ? c.nom : null].filter(Boolean).join(' · ') || ' '; };
+  majSous();
+  const d = h('details', { class: 'carte carte-piste', ontoggle: () => { pisteOuverte = d.open; } },
+    h('summary', {},
+      h('span', { class: 'piste-texte' }, h('span', { class: 'etiquette' }, 'Piste · tracé'),
+        h('span', { class: 'piste-nom' }, p ? p.nom : 'Choisir une piste'), sous),
+      h('span', { class: 'chevron' }, icone('chevron'))),
+    h('div', { class: 'piste-corps' }, listes,
+      champ(c, 'nom', 'Nom de la course (voiture, piste)', null, { texte: true, indice: 'ex. RC F GT3, Mount Panorama', apres: () => { majSous(); dessinerEntete(); } }),
+      h('div', { class: 'deux' },
+        champ(c, 'multUsure', 'Usure des pneus', 'Pour mémoire', { indice: 'x5' }),
+        champ(c, 'multEssence', 'Consommation', 'Pour mémoire', { indice: 'x3' }))));
+  d.open = pisteOuverte || !p;
+  return d;
+}
+
+// Format : tours ou durée, gommes et arrêts obligatoires.
+function carteFormat(c) {
+  const zone = h('div', {});
+  const dessiner = () => {
+    const duree = c.mode === 'duree';
+    zone.replaceChildren(...[
+      segments(c, 'mode', [['tours', 'Tours'], ['duree', 'Durée']], 'tours', dessiner),
+      duree ? ligneReglage('Durée', compteurDe(c, 'duree', 'Durée', { pas: 5, min: 1, unite: 'min' }))
+        : ligneReglage('Nombre de tours', compteurDe(c, 'tours', 'Nombre de tours', { min: 1, unite: 'tours' })),
+      duree ? aide('Compteur à 0 : on finit le tour en cours.') : null,
+      h('span', { class: 'etiquette' }, 'Gommes différentes obligatoires'),
+      segments(c, 'gommesMin', [['1', 'Aucune'], ['2', '2'], ['3', '3']], '1'),
+      aide('Une gomme compte dès qu’elle fait 1 tour.', 'Le tour de sortie des puits suffit.'),
+      ligneReglage('Arrêts obligatoires', compteurDe(c, 'arretsMin', 'Arrêts obligatoires', { min: 0, indice: '0' })),
+      aide("S'arrêter sans rien faire compte comme un arrêt.")].filter(Boolean));
+  };
+  dessiner();
+  return carte('Format', zone);
+}
+
 function ecranCourse() {
   const c = course();
   const puits = puitsPour(D.puits, c.piste, c.layout);
-  const aidePuits = "Tour avec arrêt − tour normal, sans rien changer ni mettre d'essence. " + (puits.valeur !== null
-    ? `Vide = ${fr(puits.valeur, 1)} s, réglé dans Réglages pour ${puits.source === 'layout' ? 'ce tracé' : 'cette piste'}.`
-    : 'Vide = 0 s. Tu peux régler un temps par piste dans Réglages.');
+  const sourcePuits = puits.valeur !== null
+    ? `Puits vide = ${fr(puits.valeur, 1)} s, réglé dans Réglages pour ${puits.source === 'layout' ? 'ce tracé' : 'cette piste'}.`
+    : 'Puits vide = 0 s ; un temps par piste se règle dans Réglages.';
   return [
-    carte('Course',
-      choixPiste(c),
-      champ(c, 'nom', 'Nom (voiture, piste)', null, { texte: true, indice: 'ex. RC F GT3, Mount Panorama', apres: dessinerEntete }),
-      longueur(c),
-      h('div', { class: 'deux' },
-        champ(c, 'multUsure', 'Usure des pneus', 'Pour mémoire', { indice: 'x5' }),
-        champ(c, 'multEssence', 'Consommation', 'Pour mémoire', { indice: 'x3' })),
-      liste(c, 'gommesMin', 'Gommes différentes obligatoires', [['1', 'Aucune obligation'], ['2', '2 gommes'], ['3', '3 gommes']],
-        'Une gomme compte dès qu’elle fait 1 tour (le tour de sortie des puits suffit).'),
-      champ(c, 'arretsMin', 'Arrêts obligatoires au minimum', "S'arrêter sans rien faire compte comme un arrêt.", { unite: 'arrêts', indice: '0' }),
-      champ(c, 'essenceDepart', 'Essence au départ', null, { unite: '%' })),
+    cartePiste(c),
+    carteFormat(c),
     carte('Arrêt aux puits',
-      champ(c, 'pertePuits', 'Temps perdu à passer par les puits', aidePuits, { unite: 's', indice: puits.valeur !== null ? fr(puits.valeur, 1) : '' }),
-      champ(c, 'tempsPneus', 'Changement des 4 pneus', null, { unite: 's' }),
-      champ(c, 'ravitaillement', "Vitesse d'ajout d'essence", 'Chronomètre un plein : % ajoutés ÷ secondes.', { unite: '%/s' }),
-      h('p', { class: 'aide' }, "À chaque arrêt : essence, pneus, les deux (l'un après l'autre, les durées s'additionnent) ou rien.")),
+      h('div', { class: 'trois' },
+        champ(c, 'pertePuits', 'Puits', null, { unite: 's', indice: puits.valeur !== null ? fr(puits.valeur, 1) : '' }),
+        champ(c, 'tempsPneus', '4 pneus', null, { unite: 's' }),
+        champ(c, 'ravitaillement', 'Essence', null, { unite: '%/s' })),
+      aide('Puits = tour avec arrêt − tour normal.',
+        `Sans rien changer ni mettre d'essence. ${sourcePuits} Essence = vitesse du plein : chronomètre un plein, % ajoutés ÷ secondes. À chaque arrêt : essence, pneus, les deux (les durées s'additionnent) ou rien.`)),
     carte('Limites',
-      champ(c, 'seuilPneu', 'Changer les pneus avant', 'Usure la plus basse permise, sur le pneu le plus usé.', { unite: '% restant' }),
-      champ(c, 'margeEssence', "Marge d'essence", 'Ce qui doit rester dans le réservoir à chaque arrêt et à l’arrivée.', { unite: '%' }),
+      h('div', { class: 'trois' },
+        champ(c, 'seuilPneu', 'Usure minimale', null, { unite: '%' }),
+        champ(c, 'margeEssence', "Marge d'essence", null, { unite: '%' }),
+        champ(c, 'essenceDepart', 'Essence au départ', null, { unite: '%' })),
+      aide('Usure minimale : sur le pneu le plus usé.', "Changer les pneus avant d'arriver sous ce %. Marge d'essence : ce qui doit rester dans le réservoir à chaque arrêt et à l'arrivée."),
       champ(c, 'conso', 'Consommation par tour', 'Vide = calculée avec les relevés.', { unite: '%/tour', indice: consoAuto(c) ? fr(consoAuto(c), 2) : '' })),
-    carte('Sauvegarde',
-      h('p', { class: 'aide' }, 'Les données restent dans ce navigateur. Exporter fait un fichier pour les garder ou les copier ailleurs.'),
-      h('div', { class: 'boutons' },
-        h('button', { onclick: exporter }, '⬇️ Exporter'),
-        h('button', { onclick: importer }, '⬆️ Importer'),
-        h('button', { class: 'discret', onclick: () => { const e = courseExemple(); D.courses.push(e); D.active = e.id; enregistrer(); tout(); toast("Course d'exemple ajoutée"); } }, "Ajouter l'exemple"))),
     h('p', { class: 'pied' }, `GT7 Stratégie · ${VERSION}`),
   ];
 }
@@ -239,6 +260,7 @@ function importer() {
 
 const sansAccent = t => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
+let ajoutOuvert = false;
 function ecranParametres() {
   const c = course();
   const pistes = listePistes(D.perso);
@@ -266,7 +288,8 @@ function ecranParametres() {
     const maj = () => {
       const t = lireNombre(D.puits[p.id]?.tous);
       const n = Object.values(D.puits[p.id]?.layouts || {}).filter(v => lireNombre(v) !== null).length;
-      resume.textContent = [t !== null ? `${fr(t, 1)} s` : null, n ? `${n} tracé${n > 1 ? 's' : ''} à part` : null].filter(Boolean).join(' · ');
+      resume.textContent = [t !== null ? `${fr(t, 1)} s` : null, n ? `${n} tracé${n > 1 ? 's' : ''}` : null].filter(Boolean).join(' · ') || '—';
+      resume.classList.toggle('vide', t === null && !n);
       for (const x of entreesTraces) x.placeholder = t !== null ? fr(t, 1) : '–';
     };
     const tous = h('label', { class: 'champ' }, h('span', { class: 'etiquette' }, p.layouts.length > 1 ? 'Toute la piste (tous les tracés)' : 'Temps perdu aux puits'),
@@ -280,7 +303,7 @@ function ecranParametres() {
     return h('details', { class: 'piste', open: p.id === c.piste },
       h('summary', {}, h('span', {}, p.nom), resume),
       tous,
-      traces.length ? h('p', { class: 'aide' }, 'Un temps tapé sur un tracé ne change que ce tracé. Vide = celui de la piste.') : null,
+      traces.length ? aide('Tracé vide = temps de la piste.') : null,
       ...traces);
   };
 
@@ -291,7 +314,8 @@ function ecranParametres() {
     liste.replaceChildren(...(vues.length ? vues.map(cartePiste) : [h('p', { class: 'aide' }, 'Aucune piste ne correspond.')]));
   };
   dessinerListe('');
-  const recherche = h('input', { type: 'text', placeholder: 'Chercher une piste…', 'aria-label': 'Chercher une piste', oninput: e => dessinerListe(e.target.value) });
+  const recherche = h('label', { class: 'recherche' }, icone('loupe'),
+    h('input', { type: 'search', placeholder: 'Chercher une piste…', 'aria-label': 'Chercher une piste', oninput: e => dessinerListe(e.target.value) }));
 
   // Compléter la liste : une piste ou un tracé qui manque.
   const nomPiste = h('input', { type: 'text', placeholder: 'Nom de la piste', 'aria-label': 'Nom de la piste à ajouter' });
@@ -319,19 +343,27 @@ function ecranParametres() {
   ];
 
   return [
+    recherche,
     carte('Temps perdu aux puits',
-      h('p', { class: 'aide' }, "Tour avec arrêt − tour normal, sans rien changer ni mettre d'essence. Un temps mis sur une piste vaut pour tous ses tracés ; tape un temps sur un tracé pour le changer seulement pour lui."),
-      h('p', { class: 'aide' }, "Dans l'écran Course, le champ « Temps perdu à passer par les puits » reprend ce temps quand il est vide."),
-      recherche, liste),
-    carte('Il manque une piste ou un tracé ?',
+      aide('Tour avec arrêt − tour normal, sans rien changer.',
+        "Le temps d'une piste vaut pour tous ses tracés ; un temps tapé sur un tracé ne change que lui. Dans l'écran Course, la case « Puits » reprend ce temps quand elle est vide."),
+      liste),
+    carte('Sauvegarde',
+      aide('Les données restent dans ce navigateur.', 'Exporter fait un fichier pour les garder ou les copier sur un autre appareil ; Importer ajoute les courses et réglages de ce fichier.'),
+      h('div', { class: 'boutons' },
+        h('button', { onclick: exporter }, libelle('exporter', 'Exporter')),
+        h('button', { onclick: importer }, libelle('importer', 'Importer')),
+        h('button', { class: 'discret', onclick: () => { const e = courseExemple(); D.courses.push(e); D.active = e.id; enregistrer(); onglet = 'course'; tout(); toast("Course d'exemple ajoutée"); } }, "Ajouter l'exemple"))),
+    h('details', { class: 'carte ajout-piste', open: ajoutOuvert, ontoggle: e => { ajoutOuvert = e.target.open; } },
+      h('summary', {}, libelle('plus', 'Ajouter une piste ou un tracé')),
       h('label', { class: 'champ' }, h('span', { class: 'etiquette' }, 'Ajouter une piste'), nomPiste),
-      h('div', { class: 'boutons' }, h('button', { onclick: ajouterPiste }, '＋ Ajouter la piste')),
+      h('div', { class: 'boutons' }, h('button', { onclick: ajouterPiste }, libelle('plus', 'Ajouter la piste'))),
       h('label', { class: 'champ' }, h('span', { class: 'etiquette' }, 'Ajouter un tracé à une piste'), choixPisteAjout),
       h('label', { class: 'champ' }, nomTrace),
-      h('div', { class: 'boutons' }, h('button', { onclick: ajouterTrace }, '＋ Ajouter le tracé')),
+      h('div', { class: 'boutons' }, h('button', { onclick: ajouterTrace }, libelle('plus', 'Ajouter le tracé'))),
       siens.length ? h('ul', { class: 'resume-gommes' }, siens.map(x => h('li', {}, h('span', { class: 'texte' }, x.texte),
         h('button', { class: 'retirer', 'aria-label': `Retirer ${x.texte}`, title: 'Retirer',
-          onclick: () => { if (!confirm(`Retirer « ${x.texte} » ?`)) return; x.retirer(); enregistrer(); rester(); } }, '✕')))) : null),
+          onclick: () => { if (!confirm(`Retirer « ${x.texte} » ?`)) return; x.retirer(); enregistrer(); rester(); } }, icone('fermer'))))) : null),
     h('p', { class: 'pied' }, `GT7 Stratégie · ${VERSION}`),
   ];
 }
@@ -344,8 +376,8 @@ function ecranReleves() {
   const c = course();
   const zoneAnalyse = h('div', {});
   let attente;
-  const rafraichir = () => { clearTimeout(attente); attente = setTimeout(() => zoneAnalyse.replaceChildren(blocAnalyse(c)), 250); };
-  zoneAnalyse.append(blocAnalyse(c));
+  const rafraichir = () => { clearTimeout(attente); attente = setTimeout(() => zoneAnalyse.replaceChildren(...blocAnalyse(c)), 250); };
+  zoneAnalyse.append(...blocAnalyse(c));
 
   const cartes = c.relais.map(r => carteRelais(c, r, rafraichir));
   return [
@@ -359,7 +391,8 @@ function ecranReleves() {
         { tour: '0', temps: '', essence: '100', usure: ['100', '100', '100', '100'], exclu: false }] });
       enregistrer(); tout(); window.scrollTo(0, document.body.scrollHeight);
     } }, libelle('plus', 'Nouveau relais'))),
-    carte('Résultats par gomme', zoneAnalyse),
+    h('div', { class: 'titre-section' }, 'Ce que disent les relevés'),
+    zoneAnalyse,
   ];
 }
 
@@ -392,7 +425,7 @@ function carteRelais(c, r, rafraichir) {
       r.lignes.push({ tour: String(dernier === null ? 0 : dernier + 1), temps: '', essence: '', usure: ['', '', '', ''], exclu: false });
       enregistrer(); dessinerLignes(); rafraichir();
       lignes.lastElementChild?.querySelectorAll('input')[1]?.focus();
-    } }, '＋ Tour'),
+    } }, libelle('plus', 'Tour')),
     boutonLecture(r, enregistrer, () => { dessinerLignes(); rafraichir(); })));
 }
 
@@ -426,29 +459,35 @@ function ligneReleve(c, r, l, i, rafraichir, redessiner) {
     h('td', {}, h('input', { type: 'checkbox', checked: !!l.exclu, 'aria-label': 'Exclure ce temps',
       onchange: e => { l.exclu = e.target.checked; e.target.closest('tr').classList.toggle('exclu', l.exclu); enregistrer(); rafraichir(); } })),
     h('td', {}, h('button', { class: 'icone petit', title: 'Supprimer ce tour', 'aria-label': 'Supprimer ce tour',
-      onclick: () => { r.lignes.splice(i, 1); enregistrer(); redessiner(); rafraichir(); } }, '✕')));
+      onclick: () => { r.lignes.splice(i, 1); enregistrer(); redessiner(); rafraichir(); } }, icone('fermer'))));
 }
 
+// « Ce que disent les relevés » : une carte par gomme (temps neuf, puis tient / usure / perte), essence à part.
 function blocAnalyse(c) {
   const a = analyses(c);
   const seuil = lireNombre(c.seuilPneu) ?? 0;
   const codes = Object.keys(a);
-  if (!codes.length) return h('p', { class: 'aide' }, 'Aucun relevé.');
+  if (!codes.length) return [h('p', { class: 'aide' }, 'Aucun relevé.')];
   const conso = consoAuto(c);
-  return h('div', {},
-    h('div', { class: 'defile' }, h('table', { class: 'analyse' },
-      h('thead', {}, h('tr', {}, h('th', {}, 'Gomme'), h('th', {}, 'Temps neuf'), h('th', {}, 'Perte / tour'), h('th', {}, 'Usure / tour'), h('th', {}, 'Tient'), h('th', {}, 'Essence / tour'))),
-      h('tbody', {}, codes.map(g => {
-        const x = a[g];
-        const vie = vieMax(x.usure, seuil);
-        return h('tr', {}, h('td', {}, pastille(g, 'petite', false, nomGomme(g))), h('td', {}, x.tempsNeuf ? ecrireTemps(x.tempsNeuf) : '–'),
-          h('td', {}, x.perte === null ? '–' : `${fr(x.perte, 3)} s`), h('td', {}, x.usure ? `${fr(x.usure)} %` : '–'),
-          h('td', {}, Number.isFinite(vie) ? `${vie} tours` : '–'), h('td', {}, x.conso ? `${fr(x.conso)} %` : '–'));
-      })))),
-    h('p', { class: 'aide' }, `« Tient » = tours avant que le pneu le plus usé arrive à ${fr(seuil, 0)} %. `,
-      conso ? `Essence, tous relais : ${fr(conso, 2)} % par tour, environ ${Math.floor(100 / conso)} tours avec un plein.` : ''),
-    codes.map(g => avertissement(a[g], g)),
-    codes.flatMap(g => a[g].notes.map(n => h('p', { class: 'note-analyse' }, `${g} : ${n}`))));
+  const chiffre = (valeur, texte) => h('div', { class: 'chiffre' }, h('b', {}, valeur), h('span', {}, texte));
+  return [
+    ...codes.map(g => {
+      const x = a[g];
+      const vie = vieMax(x.usure, seuil);
+      return h('section', { class: 'carte gomme-releve' },
+        h('div', { class: 'tete-gomme' }, pastille(g, 'grande', false, nomGomme(g)),
+          h('span', { class: 'nom-gomme' }, nomGomme(g), h('span', { class: 'aide' }, 'temps neuf')),
+          h('span', { class: 'temps-neuf' }, x.tempsNeuf ? ecrireTemps(x.tempsNeuf) : '–')),
+        h('div', { class: 'chiffres' },
+          chiffre(Number.isFinite(vie) ? `${vie}` : '–', 'tours tenus'),
+          chiffre(x.usure ? fr(x.usure) : '–', 'usure %/tour'),
+          chiffre(x.perte === null ? '–' : fr(x.perte, 3), 'perte s/tour')),
+        avertissement(x, g),
+        x.notes.map(n => h('p', { class: 'note-analyse' }, n)));
+    }),
+    h('p', { class: 'ligne-essence' }, h('span', { class: 'etiquette' }, 'Essence, tous relais'),
+      conso ? h('span', {}, h('b', {}, `${fr(conso, 2)} %/tour`), ` · environ ${Math.floor(100 / conso)} tours avec un plein`) : h('span', {}, 'inconnue')),
+  ];
 }
 
 // ---------- Écran Stratégie (se recalcule tout seul) ----------
@@ -504,7 +543,7 @@ function resumeValeurs(c) {
           modifie ? h('span', { class: 'etiquette-modifie' }, 'modifié') : null),
         h('button', { class: 'retirer', 'aria-label': `Retirer ${x.code}`,
           title: x.sansReleve ? 'Supprimer cette gomme' : 'Laisser cette gomme de côté (relevés gardés)',
-          onclick: () => retirerGomme(c, x) }, '✕'));
+          onclick: () => retirerGomme(c, x) }, icone('fermer')));
     })) : h('p', { class: 'aide' }, 'Aucune gomme : entre des tours dans Relevés.'),
     deCote.length ? h('p', { class: 'aide de-cote' }, 'Laissées de côté : ',
       deCote.map(x => h('span', { class: 'gomme-de-cote' }, h('b', {}, x.code),
@@ -594,7 +633,7 @@ function barreRelais(st) {
 
 function blocResultats(c) {
   const r = resultats;
-  if (r.erreur) return carte(null, h('p', { class: 'erreur' }, '⚠️ ' + r.erreur));
+  if (r.erreur) return carte(null, h('p', { class: 'erreur avertissement' }, r.erreur));
   const meilleur = r.strategies[0].total;
   const enDuree = r.p.mode === 'duree';
   const ouvrir = i => {

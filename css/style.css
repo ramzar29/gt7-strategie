@@ -1,4 +1,4 @@
-/* GT7 Stratégie : allure « muret des stands » (0.8.0). Fond presque noir, une seule couleur vive (jaune),
+/* GT7 Stratégie : allure « muret des stands » (0.8.0 ; écrans Course, Relevés, Réglages refaits en 0.9.0). Fond presque noir, une seule couleur vive (jaune),
    gommes en pastilles de couleur, chiffres alignés. Pensé pour le téléphone. */
 :root {
   --fond: #0b0d10;
@@ -203,7 +203,12 @@ td.nombre { color: var(--texte-2); }
 .segments { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin: 0 0 12px; padding: 4px; background: var(--surface-2); border: 1px solid var(--bord); border-radius: 12px; }
 .segment { border: 0; border-radius: 9px; background: none; color: var(--texte-2); padding: 8px; }
 .segment.actif { background: var(--surface-3); color: var(--accent); font-weight: 600; }
-.avertissement { font-size: 12.5px; color: var(--alerte); margin: 8px 0 0; }
+.avertissement { font-size: 12.5px; color: var(--alerte); margin: 8px 0 0; padding-left: 20px; position: relative; }
+/* triangle d'alerte dessiné (remplace l'emoji) */
+.avertissement::before { content: ""; position: absolute; left: 0; top: .1em; width: 15px; height: 15px; background: currentColor;
+  -webkit-mask: var(--triangle) center / contain no-repeat; mask: var(--triangle) center / contain no-repeat; }
+:root { --triangle: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3 2 20h20z'/%3E%3Cpath d='M12 10v4'/%3E%3Cpath d='M12 17h.01'/%3E%3C/svg%3E"); }
+.erreur.avertissement { color: var(--erreur); font-size: 14px; }
 .bandeau { background: var(--surface); border: 1px solid var(--bord); border-left: 3px solid var(--accent); border-radius: 0; padding: 9px 12px; margin: 12px 0; font-size: 14px; }
 .en-calcul { opacity: .55; transition: opacity .2s; }
 .calcul { text-align: center; padding: 20px 0; }
@@ -271,3 +276,66 @@ details.corriger > summary { cursor: pointer; color: var(--accent); padding: .4e
 .piste .saisie input { max-width: 7em; text-align: right; }
 .ligne-puits { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; margin: 6px 0; }
 .ligne-puits .saisie input { width: 6.5em; text-align: right; }
+
+/* ---------- 0.9.0 : aides repliables, compteurs, cases côte à côte ---------- */
+button.info { background: none; border: 0; padding: 0 0 0 5px; color: var(--texte-3); vertical-align: -4px; display: inline-block; }
+button.info svg { width: 17px; height: 17px; }
+button.info[aria-expanded=true] { color: var(--accent); }
+.aide-plus { color: var(--texte-2); }
+.carte > p.aide { margin: 0 0 12px; }
+.carte > p.aide:last-child { margin-bottom: 0; }
+.ligne-reglage { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 6px; }
+.ligne-reglage .etiquette { margin: 0; font-size: 14px; color: var(--texte); }
+.compteur { display: flex; align-items: center; gap: 6px; flex: none; }
+.compteur button.pas { width: 40px; height: 40px; padding: 0; display: grid; place-items: center; border-radius: 10px; }
+.compteur button.pas svg { width: 18px; height: 18px; }
+.compteur-valeur { display: flex; align-items: baseline; gap: 5px; }
+.compteur input[type=text] { width: 4.2em; text-align: center; font: 600 17px var(--mono); padding: 8px 4px; }
+.compteur .unite { min-width: 2.6em; }
+.segments + .etiquette, .aide + .etiquette { margin-top: 14px; }
+.segments { margin: 0 0 6px; }
+.trois { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 8px; }
+.trois .champ { margin: 0; display: flex; flex-direction: column; justify-content: space-between; }
+.trois .champ .etiquette { font-size: 12px; line-height: 1.25; }
+.trois .saisie { gap: 4px; }
+.trois input[type=text] { padding: 8px 6px; text-align: right; font-family: var(--mono); }
+.trois .unite { font-size: 12px; }
+
+/* Carte « Piste · tracé » de l'écran Course */
+.carte-piste > summary { list-style: none; display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.carte-piste > summary::-webkit-details-marker { display: none; }
+.piste-texte { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.piste-texte .etiquette { margin-bottom: 2px; }
+.piste-nom { font-size: 20px; font-weight: 600; line-height: 1.2; }
+.piste-sous { font-size: 13px; color: var(--texte-2); }
+.chevron { color: var(--texte-3); transition: transform .2s; }
+.carte-piste[open] .chevron { transform: rotate(90deg); color: var(--accent); }
+.piste-corps { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--bord); }
+.piste-corps > :last-child .champ, .piste-corps > .champ:last-child { margin-bottom: 0; }
+
+/* Relevés : une carte par gomme */
+.gomme-releve { padding: 12px 14px; }
+.tete-gomme { display: flex; align-items: center; gap: 10px; }
+.nom-gomme { flex: 1; min-width: 0; font-weight: 600; }
+.nom-gomme .aide { margin: 0; font-weight: 400; }
+.temps-neuf { font: 600 20px var(--mono); font-variant-numeric: tabular-nums; }
+.chiffres { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 12px; }
+.chiffre { background: var(--surface-2); border-radius: 10px; padding: 8px; text-align: center; }
+.chiffre b { display: block; font: 600 17px var(--mono); font-variant-numeric: tabular-nums; }
+.chiffre span { display: block; font-size: 11px; color: var(--texte-2); line-height: 1.25; margin-top: 2px; }
+.ligne-essence { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap;
+  background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon); padding: 12px 14px; margin: 12px 0; font-size: 13px; color: var(--texte-2); }
+.ligne-essence .etiquette { margin: 0; }
+.ligne-essence b { color: var(--texte); font-family: var(--mono); }
+
+/* Réglages */
+.recherche { display: flex; align-items: center; gap: 8px; background: var(--surface-2); border: 1px solid var(--bord); border-radius: 12px;
+  padding: 0 12px; margin: 12px 0 0; color: var(--texte-3); }
+.recherche:focus-within { outline: 2px solid var(--accent); outline-offset: -1px; }
+.recherche input { flex: 1; background: none; border: 0; padding: 11px 0; outline: none; min-width: 0; }
+.piste > summary .valeur.vide { color: var(--texte-3); }
+.ajout-piste { background: none; border: 1.5px dashed var(--bord-fort); }
+.ajout-piste > summary { cursor: pointer; color: var(--texte-2); list-style: none; }
+.ajout-piste > summary::-webkit-details-marker { display: none; }
+.ajout-piste[open] > summary { color: var(--accent); margin-bottom: 12px; }
+.resume-gommes .retirer svg, button.icone.petit svg { width: 16px; height: 16px; margin: auto; }
