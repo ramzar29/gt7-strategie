@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GT7 Stratégie : app Android</title>
+<style>
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; background: #0b0d10; color: #e8eaed; }
+  main { max-width: 520px; margin: 0 auto; padding: 28px 18px 40px; }
+  h1 { font-size: 24px; margin: 0 0 6px; }
+  .bouton { display: block; text-align: center; padding: 14px; border-radius: 12px; font-weight: 700; text-decoration: none; margin: 14px 0; border: 0; width: 100%; font-size: 16px; cursor: pointer; }
+  .jaune { background: #ffc93c; color: #1a1400; }
+  .gris { background: #22262c; color: #e8eaed; }
+  ol { padding-left: 20px; } li { margin: 6px 0; }
+  .note { color: #9aa0a6; font-size: 14px; }
+  .carte { background: #14171b; border: 1px solid #2a2f36; border-radius: 12px; padding: 14px 16px; margin: 18px 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>GT7 Stratégie est maintenant une app Android</h1>
+  <p class="note">Le site web est arrêté. L'app lit directement les données de la PS5 (tour, temps, essence, température des pneus).</p>
+
+  <div class="carte" id="donnees" hidden>
+    <strong>1. D'abord : sauvegarde tes données</strong>
+    <p class="note">Tes courses et relevés sont encore dans ce navigateur. Garde le fichier, puis dans l'app : Réglages › Sauvegarde › Importer.</p>
+    <button class="bouton gris" id="sauver">Sauvegarder mes données</button>
+  </div>
+
+  <div class="carte">
+    <strong id="titre-installer">Installer l'app</strong>
+    <a class="bouton jaune" id="apk" href="https://github.com/ramzar29/gt7-strategie/releases/latest">Télécharger l'app (APK)</a>
+    <ol class="note">
+      <li>Ouvre le fichier téléchargé.</li>
+      <li>Android avertit que l'app ne vient pas du Play Store : autorise Chrome à installer des applications, puis « Installer ».</li>
+      <li>Les nouvelles versions s'annoncent dans l'app (bandeau jaune « Nouvelle version : installer »).</li>
+    </ol>
+  </div>
+</main>
+<script>
+  // Les anciennes copies hors ligne du site sont retirées.
+  navigator.serviceWorker?.getRegistrations?.().then(rs => rs.forEach(r => r.unregister())).catch(() => {});
+  const brut = localStorage.getItem('gt7-strategie');
+  if (brut) {
+    document.getElementById('donnees').hidden = false;
+    document.getElementById('titre-installer').textContent = "2. Installer l'app";
+    document.getElementById('sauver').onclick = () => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([brut], { type: 'application/json' }));
+      a.download = 'gt7-strategie-' + new Date().toISOString().slice(0, 10) + '.json';
+      document.body.append(a); a.click(); a.remove();
+    };
+  }
+  fetch('https://api.github.com/repos/ramzar29/gt7-strategie/releases/latest').then(r => r.json()).then(j => {
+    const apk = (j.assets || []).find(a => a.name.endsWith('.apk'));
+    if (apk) { const b = document.getElementById('apk'); b.href = apk.browser_download_url; b.textContent = `Télécharger l'app ${j.tag_name} (${(apk.size / 1048576).toFixed(1)} Mo)`; }
+  }).catch(() => {});
+</script>
+</body>
+</html>
