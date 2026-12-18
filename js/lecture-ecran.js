@@ -126,7 +126,7 @@ export function choisirCoins(corps, source, options = {}) {
       ctx.beginPath(); coins.forEach(([x, y], i) => (i ? ctx.lineTo(x * k, y * k) : ctx.moveTo(x * k, y * k)));
       if (coins.length === 4) ctx.closePath(); ctx.stroke();
       coins.forEach(([x, y]) => { ctx.beginPath(); ctx.arc(x * k, y * k, 8, 0, 7); ctx.fill(); });
-      consigne.textContent = coins.length < 4 ? `Touche le coin de l'image de la télé ${NOMS[coins.length]} (${coins.length + 1}/4).` : 'Les 4 coins sont placés.';
+      consigne.textContent = coins.length < 4 ? `Touche le coin ${options.objet || "de l'image de la télé"} ${NOMS[coins.length]} (${coins.length + 1}/4).` : 'Les 4 coins sont placés.';
       ok4.disabled = coins.length < 4;
     };
     vue.addEventListener('pointerdown', e => {

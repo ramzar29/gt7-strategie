@@ -112,6 +112,37 @@ export function verifierArret(s, gommeLue, essence, usure, conso) {
 
 // Corrections à la main (bouton « Corriger » du mode course).
 // Pneus neufs posés au dernier arrêt (fin du tour précédent) : gomme choisie ; sinon seule la gomme en place change.
+// PS5 : l'essence vient de remonter (plein aux puits) pendant le tour en cours.
+// - Relais commencé à ce tour (arrêt prévu déjà compté au passage de la ligne) : on corrige l'essence du début.
+// - Arrêt prévu à la fin de ce tour (stand avant la ligne) : rien, le passage de la ligne fera l'arrêt.
+// - Sinon arrêt pas prévu : au début du tour (stand juste après la ligne) → nouveau relais ici ; plus tard → rend
+//   'attendre' (l'arrêt sera fait au passage de la ligne par `arretAuPassage`).
+// debut = vrai si le plein arrive dans le premier tiers du tour.
+export function pleinFait(s, essence, conso, arretPrevuCeTour, debut) {
+  if (s.tour === null) return null;
+  const r = relaisEnCours(s), L = s.tour;
+  if (r.premierTour === L) {
+    r.essenceDebut = essence;
+    s.jauges[L - 1] = { ...(s.jauges[L - 1] || { usure: [null, null, null, null] }), essence };
+    return 'corrige';
+  }
+  if (arretPrevuCeTour) return null;
+  if (debut) {
+    appliquerArret(s, L, null, 0, conso);
+    relaisEnCours(s).essenceDebut = essence;
+    s.jauges[L - 1] = { essence, usure: [null, null, null, null] };
+    return 'essence';
+  }
+  return 'attendre';
+}
+
+// Arrêt vu pendant le tour précédent (plein après le premier tiers) et pas encore compté : mêmes pneus, nouveau relais.
+export function arretAuPassage(s, conso) {
+  if (s.tour === null || relaisEnCours(s).premierTour === s.tour) return false;
+  appliquerArret(s, s.tour, null, 0, conso);
+  return true;
+}
+
 export function corrigerPneus(s, gomme, neufsCeTour, conso) {
   const r = relaisEnCours(s);
   if (!neufsCeTour) { r.gomme = gomme; return; }

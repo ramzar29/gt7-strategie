@@ -80,6 +80,7 @@ function calculer(p, fini) {
 
 // ---------- Cadre : en-tête et onglets ----------
 
+let nouvelleVersion = null;   // { version, url } quand un APK plus récent est publié
 function dessinerEntete() {
   const c = course();
   const choix = h('select', { class: 'choix-course', 'aria-label': 'Course', onchange: e => { D.active = e.target.value; resultats = null; enregistrer(); tout(); } },
@@ -87,6 +88,8 @@ function dessinerEntete() {
   const bouton = (texte, titre, f) => h('button', { class: 'icone', title: titre, 'aria-label': titre, onclick: f }, texte);
   document.getElementById('entete').replaceChildren(
     h('div', { class: 'titre' }, 'GT7 Stratégie'),
+    nouvelleVersion ? h('a', { class: 'bandeau-maj', href: nouvelleVersion.url, target: '_blank', rel: 'noopener' },
+      `Nouvelle version ${nouvelleVersion.version} : installer`) : '',
     h('div', { class: 'ligne-course' }, choix,
       bouton(icone('plus'), 'Nouvelle course', () => { const n = nouvelleCourse(); D.courses.push(n); D.active = n.id; onglet = 'course'; resultats = null; enregistrer(); tout(); }),
       bouton(icone('copier'), 'Copier cette course', () => {
@@ -237,9 +240,19 @@ function ecranCourse() {
   ];
 }
 
-function exporter() {
+async function exporter() {
+  const nom = `gt7-strategie-${new Date().toISOString().slice(0, 10)}.json`;
+  const P = window.Capacitor?.isNativePlatform?.() ? window.Capacitor.Plugins : null;
+  if (P?.Filesystem && P?.Share) {
+    // App Android : la WebView ne télécharge pas les fichiers → fichier dans le cache, puis « Partager » (Drive, courriel…).
+    try {
+      const f = await P.Filesystem.writeFile({ path: nom, data: JSON.stringify(D, null, 1), directory: 'CACHE', encoding: 'utf8' });
+      await P.Share.share({ title: nom, files: [f.uri] });
+    } catch (e) { if (!/cancel/i.test(e?.message || '')) toast(`Export impossible : ${e?.message || e}`); }
+    return;
+  }
   const blob = new Blob([JSON.stringify(D, null, 1)], { type: 'application/json' });
-  const a = h('a', { href: URL.createObjectURL(blob), download: `gt7-strategie-${new Date().toISOString().slice(0, 10)}.json` });
+  const a = h('a', { href: URL.createObjectURL(blob), download: nom });
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
@@ -345,12 +358,34 @@ function ecranParametres() {
 
   return [
     carte('Mode course',
+      h('label', { class: 'etiquette', for: 'ip-ps5' }, 'Adresse IP de la PS5'),
+      h('input', { id: 'ip-ps5', type: 'text', inputmode: 'decimal', placeholder: '192.168.1.50', value: D.modeCourse.ip || '',
+        onchange: e => { D.modeCourse.ip = e.target.value.trim(); enregistrer(); } }),
+      aide('PS5 › Paramètres › Réseau › État de la connexion.', "Le téléphone et la PS5 doivent être sur le même Wi-Fi. L'app reçoit de la PS5 le tour en cours, les temps, l'essence et la température des pneus (pas l'usure : caméra ou bouton « Usure »)."),
       ligneReglage('Proposer une autre stratégie si plus rapide de', compteur({ valeur: D.modeCourse.seuil, lire: lireNombre, min: 0, pas: 1, unite: 's',
         indice: REGLAGES_MODE.seuil, etiquette: 'Seuil de changement de stratégie', ecrire: v => { D.modeCourse.seuil = v; enregistrer(); } })),
-      h('span', { class: 'etiquette' }, 'Une photo toutes les'),
+      h('span', { class: 'etiquette' }, 'Stratégie plus rapide'),
+      segments(D.modeCourse, 'proposition', [['demander', 'Demander'], ['auto', 'Changer seul'], ['jamais', 'Jamais']], REGLAGES_MODE.proposition),
+      aide('« Changer seul » : utile si le téléphone est loin de toi.', "Demander : grand écran jaune CHANGER / Garder pendant 1 minute. Changer seul : l'app prend la stratégie plus rapide sans rien demander. Jamais : elle garde ta stratégie (sauf si elle devient impossible)."),
+      h('span', { class: 'etiquette' }, 'Annonces vocales'),
+      segments(D.modeCourse, 'voix', [['non', 'Éteintes'], ['oui', 'Allumées']], REGLAGES_MODE.voix),
+      aide('PUITS et changements de stratégie dits à voix haute.', 'La voix sort par le haut-parleur du téléphone ou par les écouteurs branchés sur le téléphone.'),
+      h('span', { class: 'etiquette' }, 'Température des pneus'),
+      segments(D.modeCourse, 'temp', [['oui', 'Afficher'], ['non', 'Cacher']], REGLAGES_MODE.temp),
+      ligneReglage('Froid sous', compteur({ valeur: D.modeCourse.froid, lire: lireNombre, pas: 1, unite: '°', indice: REGLAGES_MODE.froid,
+        etiquette: 'Froid sous', ecrire: v => { D.modeCourse.froid = v; enregistrer(); } })),
+      ligneReglage('Trop chaud au-dessus de', compteur({ valeur: D.modeCourse.chaud, lire: lireNombre, pas: 1, unite: '°', indice: REGLAGES_MODE.chaud,
+        etiquette: 'Trop chaud au-dessus de', ecrire: v => { D.modeCourse.chaud = v; enregistrer(); } })),
+      h('span', { class: 'etiquette' }, 'Caméra sur les barres : une photo toutes les'),
       segments(D.modeCourse, 'intervalle', [['10', '10 s'], ['15', '15 s'], ['30', '30 s']], REGLAGES_MODE.intervalle),
-      aide('Le mode course se lance depuis l’onglet Stratégie.', "Le téléphone filme la télé : à chaque photo, l'app lit le tour en cours et le dernier temps, puis refait le calcul à chaque nouveau tour. La proposition de changer de stratégie reste 1 minute à l'écran.")),
-    recherche,
+      h('details', { class: 'avance' }, h('summary', {}, 'Avancé'),
+        ligneReglage('Adoucissement de la température', compteur({ valeur: D.modeCourse.adoucir, lire: lireNombre, min: 0, max: 10, pas: 1, unite: 's',
+          indice: REGLAGES_MODE.adoucir, etiquette: 'Adoucissement', ecrire: v => { D.modeCourse.adoucir = v; enregistrer(); } })),
+        h('p', { class: 'aide' }, '0 s = valeur brute, qui bouge à chaque freinage ; 3 s = conseillé ; 5 à 10 s = très calme, mais un vrai réchauffement apparaît plus lentement.'),
+        ligneReglage('Écart avant de changer de couleur', compteur({ valeur: D.modeCourse.ecart, lire: lireNombre, min: 0, max: 5, pas: 1, unite: '°',
+          indice: REGLAGES_MODE.ecart, etiquette: 'Écart de couleur', ecrire: v => { D.modeCourse.ecart = v; enregistrer(); } })),
+        h('p', { class: 'aide' }, 'Une case passe au rouge seulement à cet écart au-dessus de la limite, et revient au vert à cet écart en dessous : la couleur ne clignote pas.')),
+      aide('Le mode course se lance depuis l’onglet Stratégie.', "La stratégie est recalculée à chaque tour. Écran rouge PUITS pendant le tour où il faut rentrer.")),    recherche,
     carte('Temps perdu aux puits',
       aide('Tour avec arrêt − tour normal, sans rien changer.',
         "Le temps d'une piste vaut pour tous ses tracés ; un temps tapé sur un tracé ne change que lui. Dans l'écran Course, la case « Puits » reprend ce temps quand elle est vide."),
@@ -519,7 +554,7 @@ function ecranStrategie() {
   relancer();
   const boutonDirect = h('button', { class: 'principal mode-course-bouton', onclick: () => ouvrirModeCourse({
     c, D, strategies: resultats && !resultats.erreur ? resultats.strategies : [], params: () => parametres(c), enregistrer, nouvelId: id,
-    fini: () => { resultats = null; tout(); } }) }, libelle('photo', 'Mode course (temps réel)'));
+    fini: () => { resultats = null; tout(); } }) }, 'Mode course (temps réel)');
   return [boutonDirect, carteValeurs(c, relancer), zone];
 }
 
@@ -814,7 +849,21 @@ function graphique(st, p) {
 
 tout();
 
-// Hors ligne + mises à jour automatiques (pas sur le serveur local du PC, pour toujours voir les fichiers du jour).
-if ('serviceWorker' in navigator && location.hostname !== 'localhost') {
+// App Android : nouvelle version publiée sur GitHub (release « vX.Y.Z » avec l'APK) → bandeau « installer »,
+// qui ouvre le téléchargement dans le navigateur. Le site web n'a plus de service worker à installer.
+const estNatif = !!window.Capacitor?.isNativePlatform?.();
+const plusRecente = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
+async function verifierMaj() {
+  try {
+    const r = await fetch('https://api.github.com/repos/ramzar29/gt7-strategie/releases/latest', { cache: 'no-store' });
+    if (!r.ok) return;
+    const j = await r.json();
+    const v = String(j.tag_name || '').replace(/^v/, '');
+    const apk = (j.assets || []).find(a => a.name?.endsWith('.apk'));
+    if (apk && plusRecente(v, VERSION)) { nouvelleVersion = { version: v, url: apk.browser_download_url }; dessinerEntete(); }
+  } catch { /* pas d'Internet : on réessaiera au prochain démarrage */ }
+}
+if (estNatif) { verifierMaj(); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !nouvelleVersion) verifierMaj(); }); }
+else if ('serviceWorker' in navigator && location.hostname !== 'localhost') {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }

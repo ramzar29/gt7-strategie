@@ -364,9 +364,7 @@ button.info[aria-expanded=true] { color: var(--accent); }
 .mc-boutons button:last-child { flex: 0 0 52px; }
 .mc-camera { position: absolute; right: 10px; top: calc(10px + env(safe-area-inset-top)); width: 96px; z-index: 2; pointer-events: none; }
 .mc-video { width: 100%; display: block; border-radius: 8px; border: 1px solid var(--bord-fort); background: #000; }
-.mc.sans-coins .mc-camera { position: static; width: auto; padding: 14px 16px 0; }
-.mc.sans-coins .mc-video { max-height: 55vh; object-fit: contain; }
-.mc.choix-coins .mc-camera, .mc.puits .mc-camera, .mc.jaune .mc-camera { display: none; }
+.mc.puits .mc-camera, .mc.jaune .mc-camera { display: none; }
 .mc-centre { margin: auto 0; text-align: center; display: grid; gap: 14px; justify-items: center; }
 button.grand { font-size: 18px; padding: 16px 26px; }
 .mc-coins { width: 100%; }
@@ -417,9 +415,16 @@ button.grand { font-size: 18px; padding: 16px 26px; }
   .mc-prop-titre { font-size: clamp(26px, 9vh, 56px); }
   .mc-changer { font-size: clamp(26px, 9vh, 48px); padding: 18px 10px; }
   .mc-puits-mot { font-size: clamp(80px, 34vh, 220px); }
-  .mc.sans-coins .mc-video { max-height: 42vh; margin: 0 auto; }
-  .mc.sans-coins .mc-camera { padding-top: 8px; }
   .mc-centre { gap: 8px; }
   .mc-coins .vue-photo { max-height: 62vh; width: auto; max-width: 100%; margin: 0 auto 8px; }
   .mc-contenu { padding: 10px 20px; }
 }
+/* 0.11.0 : températures des pneus (4 cases placées comme les roues), réglages avancés */
+.mc-temp { display: grid; grid-template-columns: repeat(2, 64px); gap: 6px 22px; margin-top: 10px; }
+.mc-temp-case { font: 600 20px/1 var(--chiffres, ui-monospace, monospace); text-align: center; padding: 8px 0; border-radius: 8px;
+  background: #1d2a1f; color: #7ee08a; border: 1px solid #2f5a35; }
+.mc-temp-case.froid { background: #16233a; color: #7fb4ff; border-color: #2c4c80; }
+.mc-temp-case.chaud { background: #3a1616; color: #ff7b7b; border-color: #80302c; }
+details.avance { margin: 10px 0 4px; }
+details.avance summary { cursor: pointer; color: var(--texte-2); font-size: 14px; padding: 4px 0; }
+.bandeau-maj { display: block; margin: 6px 0; padding: 10px 12px; border-radius: 10px; background: var(--jaune, #ffc93c); color: #1a1400; font-weight: 700; text-align: center; text-decoration: none; }

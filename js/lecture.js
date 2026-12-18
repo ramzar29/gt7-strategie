@@ -232,3 +232,36 @@ export function redresser(img, coins, W = REF.w, H = REF.h) {
 
 // Une capture PS5 a le format 16:9 ; une photo d'écran, en général non.
 export const estCapture = img => Math.abs(img.width / img.height - 16 / 9) < 0.04;
+
+// Caméra posée près de la télé et pointée sur les 4 barres des pneus seulement (mode course).
+// BLOC = rectangle qui entoure les 4 barres, en coordonnées de capture ; coins = ses 4 coins sur la photo
+// (haut gauche, haut droite, bas droite, bas gauche). On lit chaque barre à travers l'homographie.
+// Image floue : les pixels du passage rouge/blanc ne sont ni l'un ni l'autre et ne comptent pas.
+export const BLOC = { x0: 361, y0: 1000, x1: 459, y1: 1093 };
+export function mesurerBloc(img, coins) {
+  const versPhoto = homographie([[BLOC.x0, BLOC.y0], [BLOC.x1, BLOC.y0], [BLOC.x1, BLOC.y1], [BLOC.x0, BLOC.y1]], coins);
+  const [ax, ay] = versPhoto(BLOC.x0, BLOC.y0), [bx, by] = versPhoto(BLOC.x0, BLOC.y1);
+  const pas = Math.max(0.25, Math.min(1, (BLOC.y1 - BLOC.y0) / Math.max(1, Math.hypot(bx - ax, by - ay))));  // ~1 pixel de photo
+  return BARRES.map(b => {
+    let meilleur = null;
+    for (let dx = -3; dx <= 3; dx++) {
+      let blanc = 0, rouge = 0, n = 0;
+      for (let y = b.y0 + 1; y <= b.y1 - 1; y += pas) {
+        const [x, yy] = versPhoto(b.x + dx, y);
+        const c = px(img, x, yy); n++;
+        if (estBlanc(c)) blanc++; else if (estRouge(c)) rouge++;
+      }
+      if (!meilleur || blanc + rouge > meilleur.blanc + meilleur.rouge) meilleur = { blanc, rouge, n };
+    }
+    if (!meilleur || meilleur.blanc + meilleur.rouge < meilleur.n * 0.5) return null;
+    return Math.round((meilleur.blanc / (meilleur.blanc + meilleur.rouge)) * 100);
+  });
+}
+
+// Médiane de chaque pneu sur les dernières mesures (une photo ratée ne fait pas sauter la valeur).
+export function medianeUsure(liste) {
+  return [0, 1, 2, 3].map(i => {
+    const v = liste.map(u => u?.[i]).filter(Number.isFinite).sort((a, b) => a - b);
+    return v.length ? v[Math.floor((v.length - 1) / 2)] : null;
+  });
+}

@@ -1,14 +1,20 @@
-// Mode course (temps réel) : le téléphone filme la télé, une photo toutes les N secondes, lecture du tour en cours
-// et du dernier temps, stratégie recalculée à chaque tour. Écran rouge PUITS pendant le tour où il faut rentrer ;
-// écran jaune « CHANGER » quand une autre stratégie est plus rapide d'au moins le seuil (Réglages).
-import { GOMMES, nomGomme, lireTemps, ecrireTemps, lireNombre, chercherDepuis, ordreStrategie } from './calc.js';
-import { mesurerPneus, mesurerEssence, redresser } from './lecture.js';
-import { lireHaut, choisirCoins, fenetre } from './lecture-ecran.js';
-import { nouveauSuivi, accepterTour, noterTemps, noterJauges, passerTour, verifierArret, situation, aProposer, suiteDe,
-  releves, relaisEnCours, pireUsure, essenceFin, corrigerPneus, annulerArret, corrigerEssence } from './direct.js';
+// Mode course (temps réel) : données de la PS5 (télémétrie GT7 sur le Wi-Fi, module Android Gt7Telemetrie) :
+// tour en cours, temps au tour, essence, températures des pneus. Stratégie recalculée à chaque tour.
+// Écran rouge PUITS pendant le tour où il faut rentrer ; écran jaune « CHANGER » quand une autre stratégie est plus
+// rapide d'au moins le seuil (Réglages). Usure des pneus : caméra facultative sur les barres, ou bouton « Usure ».
+import { GOMMES, nomGomme, ecrireTemps, lireNombre, chercherDepuis, ordreStrategie } from './calc.js';
+import { fenetre } from './lecture-ecran.js';
+import { nouveauSuivi, accepterTour, noterJauges, passerTour, verifierArret, situation, aProposer, suiteDe,
+  releves, relaisEnCours, pireUsure, essenceFin, corrigerPneus, annulerArret, corrigerEssence, pleinFait, arretAuPassage } from './direct.js';
+import { recevoir, nouveauFlux, pourcentEssence, adoucir, couleurTemp, simulateur } from './ps5.js';
+import { ouvrirCameraBarres } from './camera-barres.js';
 import { h, toast, fr, icone, libelle, pastille, compteur } from './ui.js';
 
-export const REGLAGES_MODE = { seuil: '5', intervalle: '15' };
+import { REGLAGES_MODE } from './stockage.js';
+export { REGLAGES_MODE };
+
+export const plugin = () => window.Capacitor?.Plugins?.Gt7Telemetrie || null;
+const ESSAI = new URLSearchParams(location.search).has('essai');   // fausse PS5 dans le navigateur
 const DUREE_PROPOSITION = 60; // s
 
 const pl = (n, mot) => `${n} ${mot}${n > 1 ? 's' : ''}`;
@@ -50,14 +56,16 @@ export function ouvrirModeCourse(opts) {
       st && gomme && gomme !== st.relais[0].gomme ? h('p', { class: 'avertissement' }, `Cette stratégie part en ${st.relais[0].gomme} : elle sera recalculée à partir de ${gomme}.`) : null,
       h('h3', { class: 'titre-section' }, 'Essence au départ'),
       compteur({ valeur: essence, ecrire: v => { essence = v; }, lire: lireNombre, pas: 5, min: 0, unite: '%', etiquette: 'Essence au départ' }),
-      h('p', { class: 'aide' }, `Une photo toutes les ${opts.D.modeCourse.intervalle} s (Réglages). Pose le téléphone face à la télé, sur un support qui ne bouge pas. Internet est nécessaire pour lire les chiffres.`),
+      h('p', { class: 'aide' }, opts.D.modeCourse?.ip ? `PS5 : ${opts.D.modeCourse.ip}. Le téléphone et la PS5 doivent être sur le même Wi-Fi.` : ESSAI ? 'Essai : fausse PS5.' : null),
+      !opts.D.modeCourse?.ip && !ESSAI ? h('p', { class: 'avertissement' }, 'Indique l’adresse IP de la PS5 dans Réglages › Mode course.') : null,
       h('div', { class: 'boutons' },
         h('button', { class: 'principal', onclick: () => {
           if (!gomme) { toast('Choisis la gomme de départ'); return; }
+          if (!opts.D.modeCourse?.ip && !ESSAI) { toast('Adresse IP de la PS5 manquante (Réglages)'); return; }
           const e = Math.min(100, Math.max(0, lireNombre(essence) ?? 100));
           fermer();
           demarrer({ ...opts, gomme, essence: e, suite: choix >= 0 ? suiteDe(strategies[choix]) : null });
-        } }, libelle('photo', 'Allumer la caméra')),
+        } }, 'Démarrer'),
         h('button', { onclick: fermer }, 'Annuler'))].filter(Boolean));
   };
   dessiner();
@@ -68,40 +76,50 @@ export function ouvrirModeCourse(opts) {
 async function demarrer(opts) {
   const { c, D, params, enregistrer, nouvelId } = opts;
   const reglage = k => lireNombre(D.modeCourse?.[k]) ?? lireNombre(REGLAGES_MODE[k]);
+  const choixReglage = k => D.modeCourse?.[k] ?? REGLAGES_MODE[k];
   const s = nouveauSuivi({ gomme: opts.gomme, essence: opts.essence, suite: opts.suite });
   const note = `Mode course ${new Date().toLocaleDateString('fr-CA')}`;
-  let plan = null, libre = null, message = null, erreurCalcul = null, derniere = null, coins = null, enPause = true;
-  let occupe = false, minuterie = null, verrou = null, flux = null, proposition = null, puitsVu = null, calculEnCours = false, chrono = null;
+  let plan = null, libre = null, message = null, erreurCalcul = null, proposition = null, puitsVu = null, calculEnCours = false;
+  let chrono = null, verrou = null, camera = null, etatCamera = '', usureCam = null, arretEnAttente = false;
+  let connecte = false, erreurPs5 = null, dernierRecu = null, debutTour = Date.now(), dernierTempsTour = null, arreterSimu = null;
+  const flux = nouveauFlux();
+  const T = [null, null, null, null], couleurs = [null, null, null, null];
+  let tPrec = null;
   const travailleur = (() => { try { return new Worker('js/travail.js', { type: 'module' }); } catch { return null; } })();
   let noCalcul = 0;
+  const P = plugin();
+  const ecouteurs = [];
 
-  const video = h('video', { class: 'mc-video', autoplay: true, muted: true, playsinline: true });
-  video.muted = true; video.setAttribute('playsinline', '');
   const racine = h('div', { class: 'mc', role: 'dialog', 'aria-label': 'Mode course' });
   const contenu = h('div', { class: 'mc-contenu' });
   const pied = h('div', { class: 'mc-pied' });
-  // La vidéo reste toujours dans la page (une vidéo retirée de la page s'arrête) : grande pour placer les coins, petite ensuite.
-  racine.append(h('div', { class: 'mc-camera' }, video), contenu, pied);
+  const zoneCamera = h('div', { class: 'mc-camera' });
+  racine.append(zoneCamera, contenu, pied);
   document.body.append(racine); document.body.classList.add('sans-defilement');
-  try { await racine.requestFullscreen?.(); } catch { /* pas de plein écran : tant pis */ }
+  racine.requestFullscreen?.().catch(() => {});   // sans attendre : la promesse peut rester en suspens
 
-  // Écran gardé allumé (repris quand on revient sur l'app).
-  const garderAllume = async () => { try { verrou = await navigator.wakeLock?.request('screen'); } catch { verrou = null; } };
+  // Écran gardé allumé.
+  const garderAllume = async () => {
+    if (P) { P.garderEcran({ oui: true }).catch(() => {}); return; }
+    try { verrou = await navigator.wakeLock?.request('screen'); } catch { verrou = null; }
+  };
   const auRetour = () => { if (document.visibilityState === 'visible' && racine.isConnected) garderAllume(); };
   document.addEventListener('visibilitychange', auRetour);
   garderAllume();
 
-  // Rotation : l'image de la caméra tourne, les coins ne vont plus → pause et coins à replacer.
-  const orientation = matchMedia('(orientation: portrait)');
-  const tourne = () => { if (!coins) return; coins = null; mettreEnPause(true); toast('Le téléphone a tourné : replace les 4 coins'); afficher(); };
-  orientation.addEventListener('change', tourne);
+  const parler = texte => {
+    if (choixReglage('voix') !== 'oui') return;
+    if (P) P.parler({ texte }).catch(() => {});
+    else try { speechSynthesis.speak(Object.assign(new SpeechSynthesisUtterance(texte), { lang: 'fr-CA' })); } catch { /* pas de voix */ }
+  };
 
   const quitter = () => {
-    clearInterval(minuterie); clearInterval(chrono);
-    flux?.getTracks().forEach(t => t.stop());
+    clearInterval(chrono);
+    arreterSimu?.();
+    if (P) { P.arreter().catch(() => {}); P.garderEcran({ oui: false }).catch(() => {}); ecouteurs.forEach(e => e?.remove?.()); }
+    camera?.arreter();
     verrou?.release?.().catch(() => {});
     document.removeEventListener('visibilitychange', auRetour);
-    orientation.removeEventListener('change', tourne);
     travailleur?.terminate();
     if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
     racine.remove();
@@ -109,76 +127,75 @@ async function demarrer(opts) {
     opts.fini?.();
   };
 
-  try {
-    flux = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
-    video.srcObject = flux;
-    await video.play().catch(() => {});
-  } catch (e) {
-    contenu.replaceChildren(h('div', { class: 'mc-centre' },
-      h('p', { class: 'erreur' }, `Caméra impossible à ouvrir${e?.name === 'NotAllowedError' ? ' : permission refusée' : ''}.`),
-      h('p', { class: 'aide' }, "Autorise la caméra pour ce site dans le navigateur, puis réessaie."),
-      h('button', { class: 'principal', onclick: quitter }, 'Fermer')));
-    return;
-  }
-
-  // ---- Photos ----
-  const capturer = () => {
-    const W = video.videoWidth, H = video.videoHeight;
-    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
-    const ctx = cv.getContext('2d', { willReadFrequently: true });
-    ctx.drawImage(video, 0, 0, W, H);
-    return { canvas: cv, img: ctx.getImageData(0, 0, W, H) };
-  };
-  async function placerCoins() {
-    mettreEnPause(true);
-    if (!video.videoWidth) await new Promise(ok => video.addEventListener('loadedmetadata', ok, { once: true }));
-    const { canvas } = capturer();
-    const zone = h('div', { class: 'mc-coins' });
-    contenu.replaceChildren(zone);
-    racine.classList.add('choix-coins');
-    pied.replaceChildren(h('button', { onclick: () => { if (confirm('Quitter le mode course ?')) quitter(); } }, 'Quitter'));
-    const choisis = await choisirCoins(zone, canvas, { ok: 'Démarrer', sansCapture: true,
-      aide: "Touche les 4 coins de l'image du jeu sur la télé, dans l'ordre. Ensuite, ne bouge plus le téléphone." });
-    coins = choisis;
-    mettreEnPause(false);
-  }
-  function mettreEnPause(oui) {
-    enPause = oui;
-    clearInterval(minuterie); minuterie = null;
-    if (!oui && coins) {
-      const ms = Math.max(5, reglage('intervalle') || 15) * 1000;
-      minuterie = setInterval(photo, ms);
-      photo();
+  // ---- Données de la PS5 ----
+  function recu(d) {
+    const maintenant = Date.now();
+    dernierRecu = maintenant; erreurPs5 = null;
+    if (!connecte) { connecte = true; afficher(); }
+    const dt = tPrec === null ? 0 : (maintenant - tPrec) / 1000; tPrec = maintenant;
+    (d.temps || []).forEach((v, i) => { T[i] = adoucir(T[i], v, dt, Math.min(10, Math.max(0, reglage('adoucir') ?? 3))); });
+    const e = pourcentEssence(d);
+    const p = params();
+    if (s.tour === null && e !== null) { s.jauges[0].essence = e; s.relais[0].essenceDebut = e; }
+    const r = recevoir(flux, d, maintenant);
+    let changeAlgo = false;
+    if (d.tour >= 1) {
+      const ancien = s.tour;
+      if (accepterTour(s, d.tour)) {
+        if (arretEnAttente) { noterJauges(s, e, usureCam); arretAuPassage(s, p.conso); arretEnAttente = false; }
+        else { passerTour(s, ancien, plan?.arrets[0] || null, p.conso); noterJauges(s, e, usureCam); }
+        if (ancien !== null && debutTour) dernierTempsTour = maintenant - debutTour;
+        debutTour = maintenant;
+        changeAlgo = true;
+      }
     }
+    if (r.temps && s.temps[r.temps.tour] === undefined && s.tour !== null && r.temps.tour < s.tour) { s.temps[r.temps.tour] = r.temps.s; changeAlgo = true; }
+    if (r.plein !== null && s.tour !== null) {
+      const tiers = (dernierTempsTour || 120000) / 3;
+      const v = pleinFait(s, r.plein, p.conso, plan?.arrets[0]?.tour === s.tour, maintenant - debutTour < tiers);
+      if (v === 'attendre') arretEnAttente = true;
+      else if (v === 'essence') toast('Essence ajoutée : nouveau relais');
+      if (v === 'essence' || v === 'corrige') changeAlgo = true;
+    }
+    if (changeAlgo) { sauverReleves(); recalculer(); afficher(); }
+  }
+  function etat(e) {
+    connecte = !!e.connecte;
+    if (e.erreur) erreurPs5 = e.erreur;
     afficher();
   }
+  if (P) {
+    ecouteurs.push(await P.addListener('donnees', recu), await P.addListener('etat', etat));
+    try { await P.demarrer({ ip: String(D.modeCourse?.ip || '').trim() }); } catch (e) { erreurPs5 = e.message; }
+  } else if (ESSAI) arreterSimu = simulateur(recu, { duree: 15, tours: Math.round(params().tours) || 30 });
+  else erreurPs5 = 'Le mode course demande l’app Android.';
 
-  async function photo() {
-    if (occupe || enPause || !coins || !video.videoWidth) return;
-    occupe = true;
-    const t0 = performance.now();
-    try {
-      const img = redresser(capturer().img, coins);
-      const usure = mesurerPneus(img), essence = mesurerEssence(img);
-      const r = relaisEnCours(s);
-      const avecGomme = s.tour === null || r.premierTour >= s.tour - 1 || (pireUsure(usure) ?? 0) >= 90;
-      const lu = await lireHaut(img, avecGomme);
-      const p = params();
-      const ancien = s.tour;
-      const change = accepterTour(s, lu.liste.tourEnCours);
-      let arret = false;
-      if (change) arret = passerTour(s, ancien, plan?.arrets[0] || null, p.conso);
-      noterTemps(s, lu.liste.tours, lireTemps);
-      const v = verifierArret(s, lu.gomme, essence, usure, p.conso);
-      noterJauges(s, essence, usure);
-      derniere = { quand: Date.now(), ok: lu.liste.tourEnCours !== null, tourLu: lu.liste.tourEnCours, ms: performance.now() - t0,
-        essence, usure: pireUsure(usure) };
-      if (v === 'pneus') toast('Pneus changés : nouveau relais');
-      else if (v === 'essence') toast('Essence ajoutée : nouveau relais');
-      if (change || v || arret) { sauverReleves(); recalculer(); }
-    } catch (e) {
-      derniere = { quand: Date.now(), ok: false, erreur: e.message || 'lecture impossible', ms: performance.now() - t0 };
-    } finally { occupe = false; afficher(); }
+  // ---- Usure : caméra (facultative) ou à la main ----
+  function usureLue(u) {
+    usureCam = u;
+    if (s.tour === null) return;
+    const v = verifierArret(s, null, null, u, params().conso);
+    noterJauges(s, null, u);
+    if (v === 'pneus') { toast('Pneus changés : nouveau relais'); sauverReleves(); recalculer(); }
+    afficher();
+  }
+  async function allumerCamera() {
+    if (camera) { camera.recaler(); return; }
+    camera = await ouvrirCameraBarres(zoneCamera, { intervalle: reglage('intervalle'), mesure: usureLue, etat: t => { etatCamera = t; majStatut(); } });
+    afficher();
+  }
+  function usureMain() {
+    const { corps, fermer } = fenetre('Usure du pire pneu');
+    let v = String(pireUsure(usureCam) ?? pireUsure(s.jauges[(s.tour ?? 1) - 1]?.usure) ?? 100);
+    corps.append(h('p', { class: 'aide' }, 'Ce qui reste au pneu le plus usé (barre blanche), en %.'),
+      compteur({ valeur: v, ecrire: x => { v = x; }, lire: lireNombre, pas: 1, min: 0, unite: '%', etiquette: 'Usure' }),
+      h('div', { class: 'boutons' },
+        h('button', { class: 'principal', onclick: () => {
+          const n = lireNombre(v); if (n === null || s.tour === null) { fermer(); return; }
+          const u = [n, n, n, n].map(x => Math.min(100, Math.max(0, x)));
+          s.jauges[s.tour - 1] = { essence: s.jauges[s.tour - 1]?.essence ?? null, usure: u };
+          fermer(); sauverReleves(); recalculer(); afficher();
+        } }, 'Valider'), h('button', { onclick: fermer }, 'Annuler')));
   }
 
   function sauverReleves() {
@@ -195,7 +212,7 @@ async function demarrer(opts) {
     const p = params();
     const direct = { sit: situation(s, p), suite: s.suite };
     const no = ++noCalcul;
-    calculEnCours = true; afficher();
+    calculEnCours = true;
     const fini = r => {
       if (no !== noCalcul || !racine.isConnected) return;
       calculEnCours = false;
@@ -222,25 +239,28 @@ async function demarrer(opts) {
     } else { plan = null; erreurCalcul = L.erreur || 'Aucune stratégie possible.'; return; }
     if (plan !== libre && !enPuits()) {
       const gain = aProposer(plan, libre, reglage('seuil') ?? 5, s.gain);
-      if (gain !== null) proposer(libre, gain);
+      if (gain === null) return;
+      const mode = choixReglage('proposition');
+      if (mode === 'jamais') s.gain = gain;
+      else if (mode === 'auto') { plan = libre; s.suite = suiteDe(plan); s.gain = 0; toast(`Stratégie changée : −${fr(gain, 1)} s`); parler(`Stratégie changée. ${Math.round(gain)} secondes de gagnées.`); }
+      else { proposition = { st: libre, gain, fin: Date.now() + DUREE_PROPOSITION * 1000 }; parler(`Stratégie plus rapide de ${Math.round(gain)} secondes.`); }
     }
   }
   const enPuits = () => !!(plan && plan.arrets[0] && s.tour !== null && plan.arrets[0].tour === s.tour);
 
-  function proposer(st, gain) {
-    proposition = { st, gain, fin: Date.now() + DUREE_PROPOSITION * 1000 };
-  }
   const fermerProposition = changer => {
     if (!proposition) return;
     if (changer) { plan = proposition.st; s.suite = suiteDe(plan); s.gain = 0; toast('Stratégie changée'); }
     else s.gain = proposition.gain;
     proposition = null; afficher();
   };
-  // Chaque seconde : fin de la proposition après 1 min, barre du temps qui reste, âge de la dernière photo.
+  // Deux fois par seconde : températures, fin de la proposition après 1 min, état de la PS5.
   chrono = setInterval(() => {
     if (proposition && Date.now() >= proposition.fin) fermerProposition(false); else if (proposition) majBarre();
+    if (connecte && dernierRecu && Date.now() - dernierRecu > 3000) { connecte = false; afficher(); }
+    majTemp();
     majStatut();
-  }, 1000);
+  }, 500);
   let barre = null, resteTxt = null;
   const majBarre = () => {
     if (!barre || !proposition) return;
@@ -248,6 +268,19 @@ async function demarrer(opts) {
     barre.style.width = `${(reste / DUREE_PROPOSITION) * 100}%`;
     resteTxt.textContent = `${Math.ceil(reste)} s`;
   };
+
+  // ---- Températures des pneus (4 cases placées comme les roues) ----
+  const cases = [0, 1, 2, 3].map(() => h('span', { class: 'mc-temp-case' }));
+  const blocTemp = h('div', { class: 'mc-temp', 'aria-label': 'Température des pneus' }, ...cases);
+  function majTemp() {
+    if (choixReglage('temp') === 'non') return;
+    const froid = reglage('froid') ?? 60, chaud = reglage('chaud') ?? 95, ecart = Math.min(5, Math.max(0, reglage('ecart') ?? 2));
+    cases.forEach((el, i) => {
+      couleurs[i] = Number.isFinite(T[i]) ? couleurTemp(couleurs[i], T[i], froid, chaud, ecart) : null;
+      el.textContent = Number.isFinite(T[i]) ? `${Math.round(T[i])}°` : '–';
+      el.className = 'mc-temp-case' + (couleurs[i] ? ` ${couleurs[i]}` : '');
+    });
+  }
 
   // ---- Correction à la main ----
   function corriger() {
@@ -292,38 +325,25 @@ async function demarrer(opts) {
   function majStatut() {
     if (!racine.isConnected) return;
     const parts = [];
-    if (enPause) parts.push(coins ? 'En pause' : 'Coins à placer');
-    else if (occupe) parts.push('Lecture…');
-    if (derniere) {
-      const il = Math.round((Date.now() - derniere.quand) / 1000);
-      parts.push(derniere.ok ? `Photo lue il y a ${il} s (${fr(derniere.ms / 1000, 1)} s)` : `Photo illisible il y a ${il} s${derniere.erreur ? ` : ${derniere.erreur}` : ''}`);
-    } else if (!enPause) parts.push('Première photo…');
+    if (connecte) parts.push(ESSAI && !P ? 'Fausse PS5 (essai)' : 'PS5 connectée');
+    else parts.push(erreurPs5 ? `PS5 : ${erreurPs5}` : 'PS5 : en attente des données… (même Wi-Fi ? GT7 en course ?)');
+    if (camera && etatCamera) parts.push(etatCamera);
     if (calculEnCours) parts.push('calcul…');
     statut.textContent = parts.join(' · ');
-    statut.classList.toggle('mauvais', !!derniere && !derniere.ok);
+    statut.classList.toggle('mauvais', !connecte);
   }
 
   function afficher() {
     if (!racine.isConnected) return;
-    racine.classList.toggle('sans-coins', !coins);
-    racine.classList.toggle('choix-coins', !coins && !!contenu.querySelector('.mc-coins'));
-    if (!coins) {
-      if (!contenu.querySelector('.mc-coins')) {
-        contenu.replaceChildren(h('div', { class: 'mc-centre' },
-          h('p', {}, 'Pose le téléphone face à la télé, l’image du jeu en entier dans la caméra.'),
-          h('button', { class: 'principal grand', onclick: placerCoins }, 'Placer les 4 coins')));
-        pied.replaceChildren(h('button', { onclick: () => { if (confirm('Quitter le mode course ?')) quitter(); } }, 'Quitter'));
-      }
-      return;
-    }
     const p = params();
     const r = relaisEnCours(s);
+    racine.classList.toggle('avec-camera', !!camera);
     racine.classList.toggle('puits', enPuits());
     racine.classList.toggle('jaune', !!proposition && !enPuits());
     if (enPuits()) {
-      if (puitsVu !== s.tour) { puitsVu = s.tour; navigator.vibrate?.([400, 150, 400, 150, 400]); }
-      if (proposition) { s.gain = proposition.gain; proposition = null; }
       const a = plan.arrets[0];
+      if (puitsVu !== s.tour) { puitsVu = s.tour; navigator.vibrate?.([400, 150, 400, 150, 400]); parler(`Puits à la fin de ce tour. ${quoiFaire(a)}.`); }
+      if (proposition) { s.gain = proposition.gain; proposition = null; }
       contenu.replaceChildren(h('div', { class: 'mc-puits' },
         h('div', { class: 'mc-puits-mot' }, 'PUITS'),
         h('div', { class: 'mc-puits-quoi' }, quoiFaire(a)),
@@ -354,7 +374,7 @@ async function demarrer(opts) {
     const a = plan?.arrets[0] || null;
     const age = s.tour !== null ? r.ageDebut + (s.tour - r.premierTour) : 0;
     const ess = s.tour !== null ? essenceFin(s, s.tour - 1, p.conso) : null;
-    const usure = s.tour !== null ? pireUsure(s.jauges[s.tour - 1]?.usure) : null;
+    const usure = pireUsure(usureCam) ?? (s.tour !== null ? pireUsure(s.jauges[s.tour - 1]?.usure) : null);
     contenu.replaceChildren(h('div', { class: 'mc-infos' },
       h('div', { class: 'mc-col' },
         h('div', { class: 'mc-tour' }, h('span', { class: 'mc-etiquette' }, 'Tour'),
@@ -364,7 +384,8 @@ async function demarrer(opts) {
           dernier !== undefined && avant !== undefined ? h('span', { class: dernier <= avant ? 'mc-ecart bon' : 'mc-ecart' }, `${dernier <= avant ? '−' : '+'}${fr(Math.abs(dernier - avant), 3)}`) : null),
         h('div', { class: 'mc-pneus' }, pastille(r.gomme, '', !r.neuf, nomGomme(r.gomme)),
           h('span', {}, `${pl(age, 'tour')} sur ces pneus`,
-            usure !== null ? ` · pneu ${fr(usure, 0)} %` : '', ess !== null ? ` · essence ${fr(ess, 0)} %` : ''))),
+            usure !== null ? ` · pneu ${fr(usure, 0)} %` : '', ess !== null ? ` · essence ${fr(ess, 0)} %` : '')),
+        choixReglage('temp') !== 'non' ? blocTemp : null),
       h('div', { class: 'mc-col' },
         h('div', { class: 'mc-arret' }, h('span', { class: 'mc-etiquette' }, 'Prochain arrêt'),
           a ? h('span', { class: 'mc-moyen' }, `fin du tour ${a.tour}`) : h('span', { class: 'mc-moyen' }, plan ? 'aucun : jusqu’à l’arrivée' : '–'),
@@ -374,13 +395,14 @@ async function demarrer(opts) {
         plan ? h('div', { class: 'mc-plan' }, pastilles(plan), h('span', { class: 'aide' }, texteArrets(plan))) : null,
         message ? h('p', { class: 'avertissement erreur' }, message) : null,
         erreurCalcul ? h('p', { class: 'avertissement' }, erreurCalcul) : null,
-        s.tour === null ? h('p', { class: 'aide' }, 'En attente du numéro du tour (liste des temps à droite de l’écran du jeu).') : null)));
+        s.tour === null ? h('p', { class: 'aide' }, 'En attente du départ (la PS5 donne le tour en cours).') : null)));
     pied.replaceChildren(statut,
       h('div', { class: 'mc-boutons' },
-        h('button', { onclick: () => mettreEnPause(!enPause) }, enPause ? 'Reprendre' : 'Pause'),
-        h('button', { onclick: placerCoins }, 'Coins'),
+        h('button', { onclick: usureMain }, 'Usure'),
+        h('button', { onclick: allumerCamera }, camera ? 'Recaler' : 'Caméra'),
         h('button', { onclick: corriger }, 'Corriger'),
         h('button', { 'aria-label': 'Quitter le mode course', onclick: () => { if (confirm('Quitter le mode course ?')) quitter(); } }, icone('fermer'))));
+    majTemp();
     majStatut();
   }
 
