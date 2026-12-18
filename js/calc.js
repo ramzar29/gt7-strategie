@@ -143,7 +143,67 @@ export function tempsRelais(g, age, L) {
 // Arrêt = perte aux puits + pneus (si changés) + essence ÷ vitesse : les deux se font l'un après l'autre.
 // Durée : quand le compteur arrive à 0, on finit le tour en cours. La meilleure stratégie fait le plus de tours,
 // puis le moins de temps. Rend { strategies, tours, evaluees, coupe, erreur }.
-export function chercherStrategies(p) {
+// ---- Rythme économie (0.13.0) ----
+// Rouler « d » s plus lentement par tour use moins les pneus et l'essence. p.economie = { rythmes: [0.5, 1] (s par tour),
+// usure, essence (fraction gagnée par seconde de lenteur : 0.1 = 1 s plus lent use 10 % de moins) }.
+// Chaque gomme reçoit des « codes rythme » (« RS~1 ») : temps neuf + d, perte et usure × (1 − usure·d), essence × (1 − essence·d).
+// Garder ses pneus à un arrêt garde le même rythme. Les relais rendus ont gomme = vraie gomme et rythme = d (0 = normal).
+export const base = code => String(code).split('~')[0];
+export const rythmeDe = code => Number(String(code).split('~')[1] || 0);
+export function etendreRythmes(p) {
+  const e = p.economie;
+  if (!e || !e.rythmes?.length) return p;
+  const gommes = {};
+  for (const [c, g] of Object.entries(p.gommes)) {
+    gommes[c] = g;
+    if (!g) continue;
+    for (const d of e.rythmes) {
+      if (!(d > 0)) continue;
+      const fu = Math.max(0.3, 1 - (e.usure || 0) * d), fc = Math.max(0.3, 1 - (e.essence || 0) * d);
+      if (fu >= 1 && fc >= 1) continue;   // aucun gain : inutile
+      gommes[`${c}~${d}`] = { ...g, tempsNeuf: g.tempsNeuf + d, perte: (g.perte || 0) * fu, usure: g.usure * fu,
+        conso: (g.conso ?? p.conso) * fc };
+    }
+  }
+  return { ...p, gommes };
+}
+
+// Tampon d'une stratégie qui roule en économie : si les relais doux font perdre plus que prévu, jusqu'où reste-t-elle
+// aussi rapide que la meilleure stratégie avec plus d'arrêts ? Rend { tours (tours doux), prevu (s/tour),
+// max (s/tour), arrets (arrêts de l'autre stratégie), autre (son temps) } ou null.
+export function tampon(s, strategies) {
+  const doux = s.relais.filter(r => r.rythme > 0);
+  if (!doux.length) return null;
+  const tours = doux.reduce((a, r) => a + r.tours, 0);
+  const lent = doux.reduce((a, r) => a + r.tours * r.rythme, 0);
+  const rivaux = strategies.filter(x => x !== s && x.arrets.length > s.arrets.length);
+  if (!rivaux.length) return null;
+  const rival = rivaux.reduce((a, x) => (x.total < a.total ? x : a));
+  return { tours, prevu: lent / tours, max: (rival.total - (s.total - lent)) / tours, arrets: rival.arrets.length, autre: rival.total };
+}
+
+// Effet du rythme appris des relais « économie » : pour chaque gomme qui a des relais normaux et doux, temps perdu
+// (différence des temps neufs) et usure / essence gagnées. parGomme = { code: { normal: [relais], doux: [relais] } }.
+// Rend { usure, essence (fraction par seconde), lent (s/tour mesuré), n (tours doux mesurés) } ou null.
+export function effetEconomie(parGomme) {
+  let su = 0, pu = 0, se = 0, pe = 0, sl = 0, n = 0;
+  for (const { normal, doux } of Object.values(parGomme)) {
+    if (!normal?.length || !doux?.length) continue;
+    const a = analyserGomme(normal), b = analyserGomme(doux);
+    if (!(a.tempsNeuf > 0) || !(b.tempsNeuf > 0)) continue;
+    const d = b.tempsNeuf - a.tempsNeuf;
+    if (!(d > 0.1)) continue;
+    const w = Math.max(1, b.nTemps);
+    if (a.usure > 0 && b.usure > 0) { su += Math.min(0.5, Math.max(0, (1 - b.usure / a.usure) / d)) * w; pu += w; }
+    if (a.conso > 0 && b.conso > 0) { se += Math.min(0.5, Math.max(0, (1 - b.conso / a.conso) / d)) * w; pe += w; }
+    sl += d * w; n += w;
+  }
+  if (!n || (!pu && !pe)) return null;
+  return { usure: pu ? su / pu : null, essence: pe ? se / pe : null, lent: sl / n, n };
+}
+
+export function chercherStrategies(p0) {
+  const p = etendreRythmes(p0);
   const res = { strategies: [], tours: null, evaluees: 0, coupe: false, erreur: null };
   const codes = Object.keys(p.gommes).filter(c => {
     const g = p.gommes[c];
@@ -154,12 +214,14 @@ export function chercherStrategies(p) {
   const duree = p.mode === 'duree' ? p.duree * 60 : null;
   if (p.mode === 'duree' ? !(duree > 0) : !(Math.round(p.tours) >= 1)) { res.erreur = p.mode === 'duree' ? 'Durée de la course manquante.' : 'Nombre de tours manquant.'; return res; }
   if (!codes.length) { res.erreur = 'Aucune gomme complète : il faut des relevés (ou des valeurs tapées) avec un temps et une usure.'; return res; }
-  if (new Set([...codes, ...(p.dejaUtilisees || [])]).size < gommesMin) { res.erreur = `${gommesMin} gommes différentes sont obligatoires, mais seulement ${codes.length} ont des données.`; return res; }
+  const vraies = [...new Set(codes.map(base))];
+  if (new Set([...vraies, ...(p.dejaUtilisees || [])]).size < gommesMin) { res.erreur = `${gommesMin} gommes différentes sont obligatoires, mais seulement ${vraies.length} ont des données.`; return res; }
   if (p.depart && !codes.includes(p.depart.c)) { res.erreur = `Pas encore assez de relevés pour la gomme en place (${p.depart.c}).`; return res; }
   if (!(p.conso > 0)) { res.erreur = 'Consommation d’essence manquante.'; return res; }
   if (!(p.ravitaillement > 0)) { res.erreur = 'Vitesse d’ajout d’essence manquante (onglet Course).'; return res; }
 
-  const q = { ...p, codes, gommesMin, arretsOblig, duree };
+  const consoMin = Math.min(...codes.map(c => p.gommes[c].conso ?? p.conso));
+  const q = { ...p, codes, gommesMin, arretsOblig, duree, consoMin };
   if (duree === null) {
     Object.assign(res, chercherPourTours(q, Math.round(p.tours)));
     res.tours = Math.round(p.tours);
@@ -168,20 +230,22 @@ export function chercherStrategies(p) {
     const minNeuf = Math.min(...codes.map(c => p.gommes[c].tempsNeuf));
     // Pour N tours : les meilleures stratégies (comme une course en tours), puis on garde celles dont le dernier tour
     // commence avant la fin du compteur. Plus N est grand, plus c'est long : la première qui marche est la bonne.
-    const debutDernier = s => { const r = s.relais.at(-1), g = p.gommes[r.gomme]; return s.total - (g.tempsNeuf + g.perte * (r.ageDebut + r.tours - 1)); };
+    const debutDernier = s => { const r = s.relais.at(-1), g = p.gommes[r.code || r.gomme]; return s.total - (g.tempsNeuf + g.perte * (r.ageDebut + r.tours - 1)); };
     // Point de départ : le plus grand N dont le temps minimal possible (tours au plus vite, arrêts minimaux,
     // essence à remettre) laisse commencer le dernier tour avant la fin.
     const vieLongue = Math.max(...codes.map(c => vieMax(p.gommes[c].usure, p.seuilPneu || 0)));
-    const parPlein = Math.floor((100 - (p.margeEssence || 0)) / p.conso + 1e-9);
+    const parPlein = Math.floor((100 - (p.margeEssence || 0)) / consoMin + 1e-9);
     const debutMin = N => {
       const arrets = Math.max(arretsOblig, Math.ceil(N / Math.min(vieLongue, parPlein)) - 1, gommesMin - 1);
-      const essence = Math.max(0, p.conso * N + (p.margeEssence || 0) - Math.min(100, p.essenceDepart ?? 100)) / p.ravitaillement;
+      const essence = Math.max(0, consoMin * N + (p.margeEssence || 0) - Math.min(100, p.essenceDepart ?? 100)) / p.ravitaillement;
       return (N - 1) * minNeuf + arrets * (p.pertePuits || 0) + essence;
     };
+    // Un tour ne dure jamais plus que maxTour : une stratégie dont le temps dépasse duree + maxTour ne peut pas convenir.
+    const maxTour = Math.max(...codes.map(c => { const g = p.gommes[c]; return g.tempsNeuf + (g.perte || 0) * ((p.depart?.age || 0) + 100 / g.usure); }));
     let Nhaut = Math.floor(duree / minNeuf) + 1;
     while (Nhaut > 1 && debutMin(Nhaut) >= duree) Nhaut--;
     for (let N = Nhaut; N >= 1; N--) {
-      const r = chercherPourTours({ ...q, nbResultats: (p.nbResultats || 10) + 2 }, N);
+      const r = chercherPourTours({ ...q, nbResultats: (p.nbResultats || 10) + 2, plafondTotal: duree + maxTour }, N);
       res.evaluees += r.evaluees; res.coupe ||= r.coupe;
       const bonnes = r.strategies.filter(s => debutDernier(s) < duree);
       if (bonnes.length) { res.strategies = bonnes.slice(0, p.nbResultats || 10); res.tours = N; break; }
@@ -226,7 +290,7 @@ export const VARIANTE = 2;
 
 function chercherPourTours(p, N) {
   const { codes, gommesMin, arretsOblig } = p;
-  const conso = p.conso;
+  const cs = c => p.gommes[c].conso ?? p.conso;   // essence par tour de chaque code (rythme économie : moins)
   const marge = p.margeEssence || 0;
   const seuil = p.seuilPneu || 0;
   const pertePuits = p.pertePuits || 0;
@@ -237,7 +301,7 @@ function chercherPourTours(p, N) {
   const minNeuf = Math.min(...codes.map(c => p.gommes[c].tempsNeuf));
   const vies = Object.fromEntries(codes.map(c => [c, vieMax(p.gommes[c].usure, seuil)]));
   const vieLongue = Math.max(...Object.values(vies));
-  const toursParPlein = Math.floor((100 - marge) / conso + 1e-9);
+  const toursParPlein = Math.floor((100 - marge) / (p.consoMin ?? p.conso) + 1e-9);
   const deja = p.dejaUtilisees || [];   // gommes déjà utilisées avant (mode course)
   const suite = p.suite || null;        // relais imposés (mode course : stratégie choisie)
   const meilleurs = []; // triés du plus rapide au plus lent
@@ -247,7 +311,7 @@ function chercherPourTours(p, N) {
   // L'ordre des relais et le tour des arrêts ne comptent pas : on ne garde que la meilleure de chaque groupe,
   // et on note le meilleur temps de chaque autre ordre (variantes) pour « Même chose dans un autre ordre ».
   // Même ordre et même temps (à 0,05 s près) : pour chaque arrêt, la plage de tours où il peut se faire (plages).
-  const cle = s => s.relais.map(r => r.gomme + (r.neuf ? '' : '=')).join('>');
+  const cle = s => s.relais.map(r => r.code + (r.neuf ? '' : '=')).join('>');
   const inserer = s => {
     let bas = 0, haut = meilleurs.length; // insertion à la bonne place (liste déjà triée)
     while (bas < haut) { const m = (bas + haut) >> 1; if (meilleurs[m].total <= s.total) bas = m + 1; else haut = m; }
@@ -280,7 +344,8 @@ function chercherPourTours(p, N) {
     inserer(s);
     if (meilleurs.length > K) meilleurs.pop();
   }
-  const pire = () => (meilleurs.length < K ? Infinity : meilleurs[meilleurs.length - 1].total);
+  // plafondTotal (course en durée) : au-delà, la stratégie finit trop tard, inutile de la chercher.
+  const pire = () => Math.min(p.plafondTotal ?? Infinity, meilleurs.length < K ? Infinity : meilleurs[meilleurs.length - 1].total);
 
   // Minimum d'arrêts pour faire R tours de plus (chaque relais est limité par les pneus et par le réservoir).
   const arretsMin = R => (R <= 0 ? 0 : Math.max(1, Math.ceil(R / Math.min(vieLongue, toursParPlein))));
@@ -290,6 +355,14 @@ function chercherPourTours(p, N) {
   // obligatoires sont faits) plutôt que les arrêts faits : la mémoire sert pour tous les nombres d'arrêts essayés.
   const memoReste = new Map();
   const numEss = new Map();   // essence (arrondie) → petit numéro, pour une clé en nombre (plus rapide)
+  // Rythme économie sur des pneus neufs : seulement pour un relais plus long que ce que permet le rythme normal
+  // (pneus ou réservoir) ; plus court, rouler plus lentement ne fait que perdre du temps. Même règle pour la borne.
+  function longueurMin(c, age, ess, arret) {
+    if (age !== 0 || !(rythmeDe(c) > 0)) return 1;
+    const v = base(c);
+    if (vies[v] === undefined) return 1;
+    return Math.min(vies[v], Math.floor(((arret ? 100 : ess) - marge) / cs(v) + 1e-9)) + 1;
+  }
   const idx = Object.fromEntries(codes.map((c, i) => [c, i]));
   const ARRET = { P: 1, E: 2 };
   // Depuis le début d'un relais (arret : null = départ, 'P' = pneus neufs, 'E' = mêmes pneus) ; faits = arrêts faits avant.
@@ -305,7 +378,8 @@ function chercherPourTours(p, N) {
     const R0 = N - fait, maxPneu = Math.max(fait === 0 ? 1 : 0, vies[c] - age); // pneus en place : on finit au moins le tour en cours
     const faitsApres = faits + (arret ? 1 : 0), n0 = arretsVoulus - faitsApres;
     let best = Infinity;
-    for (let L = 1; L <= Math.min(R0, maxPneu); L++) {
+    const conso = cs(c);
+    for (let L = longueurMin(c, age, ess, arret); L <= Math.min(R0, maxPneu); L++) {
       let e = ess, tArret = 0;
       if (arret) {
         const ajout = Math.max(0, conso * L + marge - e);
@@ -340,7 +414,7 @@ function chercherPourTours(p, N) {
   //   - si son groupe y est déjà arrivé plus de VARIANTE s plus vite (il ne donnerait qu'un autre ordre trop lent),
   //     ou déjà K fois plus vite.
   const vus = new Map();
-  const indexGomme = Object.fromEntries(codes.map((c, i) => [c, i]));
+  const indexGomme = Object.fromEntries([...new Set(codes.map(base))].map((c, i) => [c, i]));
   function dejaMieux(fait, pneu, essence, t, plan, arret) {
     let masque = 0;
     if (gommesMin > 1) for (const r of plan.relais) masque |= 1 << indexGomme[r.gomme];
@@ -361,10 +435,12 @@ function chercherPourTours(p, N) {
   // fait = tours finis ; pneu = { c, age } ; essence = % au début du relais ; t = temps jusqu'ici.
   function relais(fait, pneu, essence, t, plan, arretEnCours) {
     if (fait > 0 && dejaMieux(fait, pneu, essence, t, plan, arretEnCours)) return;
-    const g = p.gommes[pneu.c];
+    const g = p.gommes[pneu.c], conso = cs(pneu.c), vraie = base(pneu.c);
     const reste = N - fait;
     const maxPneu = Math.max(fait === 0 ? 1 : 0, vies[pneu.c] - pneu.age);
-    for (let L = 1; L <= Math.min(reste, maxPneu); L++) {
+    // Rythme économie sur des pneus neufs : seulement pour un relais plus long que ce que permet le rythme normal
+    // (pneus ou réservoir). Plus court, rouler plus lentement ne fait que perdre du temps.
+    for (let L = longueurMin(pneu.c, pneu.age, essence, arretEnCours); L <= Math.min(reste, maxPneu); L++) {
       if (++res.evaluees > LIMITE) { res.coupe = true; return; }
       let ess = essence, arret = arretEnCours, tArret = 0;
       if (arret) {
@@ -376,7 +452,7 @@ function chercherPourTours(p, N) {
         if (!arret.pneus && ajout <= 0 && plan.arrets.length >= arretsOblig) continue;
         tArret = pertePuits + (arret.pneus ? tempsPneus : 0) + ajout / p.ravitaillement;
         ess += ajout;
-        arret = { ...arret, essence: ajout, duree: tArret };
+        arret = { ...arret, pneus: arret.pneus ? base(arret.pneus) : null, essence: ajout, duree: tArret };
       }
       const essFin = ess - conso * L;
       if (essFin < marge - 1e-9) break;
@@ -388,8 +464,9 @@ function chercherPourTours(p, N) {
       if (R > 0 && n < arretsMin(R)) continue; // il faudrait plus d'arrêts que prévu
       if (R === 0 && n !== 0) continue;
       if (tot + fin(fait + L, pneu.c, pneu.age + L, essFin, faits) >= pire() - 1e-6) continue;
-      const r = { gomme: pneu.c, neuf: pneu.age === 0, debut: fait + 1, fin: fait + L, tours: L,
-        ageDebut: pneu.age, usureFin: 100 - g.usure * (pneu.age + L), essenceFin: essFin, temps: tR };
+      const r = { gomme: vraie, code: pneu.c, rythme: rythmeDe(pneu.c), neuf: pneu.age === 0, debut: fait + 1, fin: fait + L, tours: L,
+        ageDebut: pneu.age, usureFin: 100 - g.usure * (pneu.age + L), essenceFin: essFin, temps: tR,
+        g: { tempsNeuf: g.tempsNeuf, perte: g.perte, usure: g.usure, conso } };
       const nPlan = { relais: [...plan.relais, r], arrets: arret ? [...plan.arrets, arret] : plan.arrets };
       if (R === 0) {
         if (new Set([...deja, ...nPlan.relais.map(x => x.gomme)]).size < gommesMin) continue;
@@ -402,10 +479,10 @@ function chercherPourTours(p, N) {
       const suivant = suite ? suite[nPlan.relais.length] : null;
       if (suite && !suivant) continue;
       for (const c of codes) {
-        if (suivant && !(suivant.neuf && suivant.gomme === c)) continue;
+        if (suivant && !(suivant.neuf && suivant.gomme === base(c))) continue;
         relais(fait + L, { c, age: 0 }, essFin, tot, nPlan, { tour: fait + L, pneus: c });
       }
-      if (!suivant || (!suivant.neuf && suivant.gomme === pneu.c)) relais(fait + L, { c: pneu.c, age: pneu.age + L }, essFin, tot, nPlan, { tour: fait + L, pneus: null });
+      if (!suivant || (!suivant.neuf && suivant.gomme === vraie)) relais(fait + L, { c: pneu.c, age: pneu.age + L }, essFin, tot, nPlan, { tour: fait + L, pneus: null });
       if (res.coupe) return;
     }
   }
@@ -413,7 +490,7 @@ function chercherPourTours(p, N) {
   // Pneus en place (mode course) : on part avec cette gomme et cet âge ; sinon pneus neufs de chaque gomme.
   const dep = p.depart || null;
   const age0 = dep ? dep.age : 0;
-  const premieres = dep ? [dep.c] : suite ? codes.filter(c => c === suite[0].gomme) : codes;
+  const premieres = dep ? codes.filter(c => base(c) === dep.c) : suite ? codes.filter(c => base(c) === suite[0].gomme) : codes;
   // Pas de maximum d'arrêts : on en ajoute tant qu'un arrêt de plus peut encore être plus rapide.
   // Suite imposée : nombre d'arrêts fixé par la suite.
   const plafond = suite ? suite.length - 1 : Math.max(arretsOblig, Math.min(N - 1, p.plafondArrets ?? 60)); // plafondArrets : pour les tests
@@ -434,9 +511,9 @@ export function famille(relais, nbArrets) {
   return relais.filter(r => r.neuf).map(r => r.gomme).sort().join('+') + '|' + nbArrets;
 }
 
-// Ordre des gommes seulement : « RM → RS → = RS ».
+// Ordre des gommes seulement : « RM → RS → = RS » (« doux » = relais roulé en économie).
 export function ordreStrategie(s) {
-  return s.relais.map((r, i) => (i && !r.neuf ? '= ' : '') + r.gomme).join(' → ');
+  return s.relais.map((r, i) => (i && !r.neuf ? '= ' : '') + r.gomme + (r.rythme ? ' doux' : '')).join(' → ');
 }
 
 // Autres ordres du même groupe à moins de « ecart » secondes de la meilleure : [{ texte, plus }].
@@ -450,5 +527,5 @@ export function autresOrdres(s, ecart = VARIANTE) {
 export function resumeStrategie(s) {
   const libre = (s.plages || []).some(p => p[1] > p[0]);
   if (libre) return ordreStrategie(s);
-  return s.relais.map((r, i) => (i && !r.neuf ? '= ' : '') + r.gomme + ' ' + r.tours).join(' → ');
+  return s.relais.map((r, i) => (i && !r.neuf ? '= ' : '') + r.gomme + (r.rythme ? ' doux' : '') + ' ' + r.tours).join(' → ');
 }

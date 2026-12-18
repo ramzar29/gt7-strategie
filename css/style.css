@@ -153,6 +153,13 @@ td.nombre { color: var(--texte-2); }
 .ecart { display: block; font-size: 12px; font-weight: 400; color: var(--texte-2); }
 .autre-ordre { font-size: 12px; color: var(--texte-2); }
 .autre-ordre b { color: var(--texte); font-weight: 500; }
+/* Rythme économie (0.13.0) : relais roulés plus doucement (rayures), tampon. */
+.tampon { display: block; font-size: 12px; color: var(--texte-2); margin-top: 6px; }
+.tampon b { color: var(--accent, #ffc93c); font-weight: 600; }
+.vedette .tampon { font-size: 13px; }
+b.doux { color: var(--accent, #ffc93c); font-weight: 500; }
+.case-economie { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--texte-2); margin: 6px 0 2px; }
+.mc-doux { color: var(--accent, #ffc93c); font-size: 14px; }
 /* Carte de la meilleure stratégie */
 .vedette { display: block; padding: 14px 14px 12px; }
 .vedette .ligne { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
@@ -164,6 +171,7 @@ td.nombre { color: var(--texte-2); }
 .barre-relais > span.memes { background: color-mix(in srgb, var(--c) 10%, transparent); border-left-style: dashed; }
 .barre-relais > span.d-s { --c: var(--soft); } .barre-relais > span.d-m { --c: var(--medium); } .barre-relais > span.d-h { --c: var(--hard); }
 .barre-relais > span.d-i { --c: var(--inter); } .barre-relais > span.d-w { --c: var(--wet); }
+.barre-relais > span.doux { background-image: repeating-linear-gradient(135deg, transparent 0 6px, rgba(0,0,0,.28) 6px 10px); }
 .reperes { position: relative; height: 18px; margin-top: 5px; font: 11px/18px var(--mono); color: var(--texte-3); }
 .reperes span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
 .reperes span.debut { transform: none; left: 0; } .reperes span.fin { transform: none; right: 0; }

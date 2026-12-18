@@ -2,7 +2,7 @@
 // tour en cours, temps au tour, essence, températures des pneus. Stratégie recalculée à chaque tour.
 // Écran rouge PUITS pendant le tour où il faut rentrer ; écran jaune « CHANGER » quand une autre stratégie est plus
 // rapide d'au moins le seuil (Réglages). Usure des pneus : caméra facultative sur les barres, ou bouton « Usure ».
-import { GOMMES, nomGomme, ecrireTemps, lireNombre, chercherDepuis, ordreStrategie } from './calc.js';
+import { GOMMES, nomGomme, ecrireTemps, lireNombre, chercherDepuis, ordreStrategie, tampon } from './calc.js';
 import { fenetre } from './lecture-ecran.js';
 import { nouveauSuivi, accepterTour, noterJauges, passerTour, verifierArret, situation, aProposer, suiteDe,
   releves, relaisEnCours, pireUsure, essenceFin, corrigerPneus, annulerArret, corrigerEssence, pleinFait, arretAuPassage } from './direct.js';
@@ -59,6 +59,18 @@ const texteArrets = st => st.arrets.length ? `${pl(st.arrets.length, 'arrêt')} 
 const pastilles = st => h('span', { class: 'pastilles' }, st.relais.map(x => pastille(x.gomme, 'petite', !x.neuf)));
 // Arrêt possible sur plusieurs tours pour le même temps total : « (ou jusqu'au tour 13, même temps) ».
 const plageTxt = st => { const p = st?.plages?.[0]; return p && p[1] > p[0] ? ` (ou jusqu'au tour ${p[1]}, même temps)` : ''; };
+// Rythme économie : relais en cours roulé plus doucement → temps visé ; tampon de la stratégie (combien ces tours peuvent
+// coûter avant qu'une stratégie avec plus d'arrêts redevienne aussi rapide).
+function ligneDoux(plan, autres, tour) {
+  if (!plan) return null;
+  const r = plan.relais.find(x => tour !== null && x.debut <= tour && x.fin >= tour) || plan.relais[0];
+  const t = tampon(plan, [plan, ...autres]);
+  const parts = [];
+  if (r?.rythme > 0) parts.push(`Économie : vise ${ecrireTemps(r.g.tempsNeuf + r.g.perte * (r.ageDebut + Math.max(0, (tour ?? r.debut) - r.debut)), 1)} (${fr(r.rythme, 1)} s/tour plus lent)`);
+  else if (plan.relais.some(x => x.rythme > 0)) parts.push('Économie prévue plus tard');
+  if (t && t.max > 0) parts.push(`tampon ${fr(t.max, 1)} s/tour avant ${t.arrets} arrêts`);
+  return parts.length ? h('div', { class: 'mc-doux' }, parts.join(' · ')) : null;
+}
 function quoiFaire(a) {
   const ess = a.essence > 0 ? `+${fr(a.essence, 0)} % d'essence` : null;
   const pn = a.pneus ? `pneus ${a.pneus} neufs` : 'mêmes pneus';
@@ -186,7 +198,7 @@ async function demarrer(opts) {
   const choixReglage = k => D.modeCourse?.[k] ?? REGLAGES_MODE[k];
   const s = nouveauSuivi({ gomme: opts.gomme, essence: opts.essence, suite: opts.suite });
   const note = `Mode course ${new Date().toLocaleDateString('fr-CA')}`;
-  let plan = null, libre = null, message = null, erreurCalcul = null, proposition = null, puitsVu = null, calculEnCours = false;
+  let plan = null, libre = null, autres = [], message = null, erreurCalcul = null, proposition = null, puitsVu = null, calculEnCours = false;
   let chrono = null, camera = null, etatCamera = '', usureCam = null, arretEnAttente = false;
   const L = nouvelleLiaison();
   let arreterLiaison = null, muetteDite = false;
@@ -339,7 +351,7 @@ async function demarrer(opts) {
     message = null; erreurCalcul = null;
     const L = r.libre;
     if (L.fini || L.dernier) { plan = null; libre = null; message = L.fini ? 'Course finie.' : 'Dernier tour : plus d’arrêt.'; return; }
-    libre = L.strategies[0] || null;
+    libre = L.strategies[0] || null; autres = L.strategies || [];
     const suivie = r.suivie?.strategies[0] || null;
     if (suivie) plan = suivie;
     else if (libre) {
@@ -508,6 +520,7 @@ async function demarrer(opts) {
           a && s.tour !== null ? h('span', { class: 'mc-dans' }, a.tour - s.tour === 0 ? 'ce tour-ci' : `dans ${pl(a.tour - s.tour, 'tour')}`) : null,
           a ? h('span', { class: 'mc-quoi' }, '→ ', quoiFaire(a)) : null),
         plan ? h('div', { class: 'mc-plan' }, pastilles(plan), h('span', { class: 'aide' }, texteArrets(plan))) : null,
+        ligneDoux(plan, autres, s.tour),
         message ? h('p', { class: 'avertissement erreur' }, message) : null,
         erreurCalcul ? h('p', { class: 'avertissement' }, erreurCalcul) : null,
         s.tour === null ? h('p', { class: 'aide' }, 'En attente du départ (la PS5 donne le tour en cours).') : null)));

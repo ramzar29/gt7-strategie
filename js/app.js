@@ -1,6 +1,6 @@
 // GT7 Stratégie : écrans Course, Relevés, Stratégie et Réglages.
-import { GOMMES, nomGomme, lireTemps, ecrireTemps, lireNombre, analyserGomme, vieMax, chercherStrategies, resumeStrategie, autresOrdres } from './calc.js';
-import { charger, sauver, nouvelleCourse, courseExemple, reparer, fusionnerReglages, id } from './stockage.js';
+import { GOMMES, nomGomme, lireTemps, ecrireTemps, lireNombre, analyserGomme, vieMax, chercherStrategies, resumeStrategie, autresOrdres, effetEconomie, tampon } from './calc.js';
+import { charger, sauver, nouvelleCourse, courseExemple, reparer, fusionnerReglages, id, REGLAGES_ECO } from './stockage.js';
 import { listePistes, puitsPour } from './pistes.js';
 import { h, s, toast, fr, icone, libelle, pastille, classeGomme, aide, compteur } from './ui.js';
 import { VERSION } from './version.js';
@@ -18,14 +18,32 @@ const enregistrer = () => sauver(D);
 
 // ---------- Calculs tirés des données ----------
 
+// Relais roulés au rythme normal (les relais « économie » sont mis à part, sauf s'il n'y a qu'eux pour une gomme).
+const normaux = rel => (rel.some(r => !r.economie) ? rel.filter(r => !r.economie) : rel);
 function analyses(c) {
   const parGomme = {};
   for (const r of c.relais) (parGomme[r.gomme] ||= []).push(r);
   const res = {};
-  for (const [g, rel] of Object.entries(parGomme)) res[g] = analyserGomme(rel);
+  for (const [g, rel] of Object.entries(parGomme)) res[g] = analyserGomme(normaux(rel));
   return res;
 }
-const consoAuto = c => analyserGomme(c.relais).conso;
+const consoAuto = c => analyserGomme(normaux(c.relais)).conso;
+
+// Rythme économie : effet appris des relais « économie » (comparés aux relais normaux de la même gomme), sinon Réglages.
+function effetAppris(c) {
+  const parGomme = {};
+  for (const r of c.relais) (parGomme[r.gomme] ||= { normal: [], doux: [] })[r.economie ? 'doux' : 'normal'].push(r);
+  return effetEconomie(parGomme);
+}
+function economie(c) {
+  const R = { ...REGLAGES_ECO, ...(D.economie || {}) };
+  if (R.actif === 'non') return null;
+  const a = effetAppris(c);
+  const usure = a?.usure ?? (lireNombre(R.usure) ?? 0) / 100;
+  const essence = a?.essence ?? (lireNombre(R.essence) ?? 0) / 100;
+  if (!(usure > 0) && !(essence > 0)) return null;
+  return { rythmes: [0.5, 1], usure, essence, appris: !!a };
+}
 
 // Valeurs utilisées pour chaque gomme : celle tapée à la main, sinon celle des relevés.
 function valeurs(c) {
@@ -53,7 +71,7 @@ function parametres(c) {
     essenceDepart: lireNombre(c.essenceDepart) ?? 100, ravitaillement: lireNombre(c.ravitaillement),
     pertePuits: lireNombre(c.pertePuits) ?? puitsPour(D.puits, c.piste, c.layout).valeur ?? 0, tempsPneus: lireNombre(c.tempsPneus) ?? 0,
     seuilPneu: lireNombre(c.seuilPneu) ?? 0, margeEssence: lireNombre(c.margeEssence) ?? 0,
-    gommesMin: lireNombre(c.gommesMin) ?? 1, arretsMin: lireNombre(c.arretsMin) ?? 0, nbResultats: 8,
+    gommesMin: lireNombre(c.gommesMin) ?? 1, arretsMin: lireNombre(c.arretsMin) ?? 0, nbResultats: 8, economie: economie(c),
   };
 }
 
@@ -131,6 +149,23 @@ function champ(c, cle, etiquette, aide, opts = {}) {
     aide ? h('span', { class: 'aide' }, aide) : null);
 }
 // Boutons côte à côte (un seul choisi) reliés à c[cle].
+// Réglages › Rythme économie : le calcul essaie de rouler 0,5 s ou 1 s plus lentement par tour pour faire moins d'arrêts.
+function carteEconomie() {
+  const E = (D.economie ||= { ...REGLAGES_ECO });
+  const a = effetAppris(course());
+  return carte('Rythme économie',
+    h('span', { class: 'etiquette' }, 'Essayer de rouler plus doucement'),
+    segments(E, 'actif', [['oui', 'Essayer'], ['non', 'Non']], REGLAGES_ECO.actif, () => { resultats = null; }),
+    aide('Le calcul essaie 0,5 s et 1 s plus lent par tour, relais par relais.', 'Rouler plus doucement use moins les pneus et l’essence : un relais peut durer plus longtemps et un arrêt de moins peut devenir rentable. Le calcul ne le fait que pour allonger un relais. Il prend un peu plus de temps.'),
+    a ? h('p', { class: 'aide' }, h('b', {}, 'Mesuré sur tes relevés (cette course) : '),
+      `1 s plus lent = usure −${a.usure !== null ? fr(a.usure * 100, 0) : '?'} %, essence −${a.essence !== null ? fr(a.essence * 100, 0) : '?'} %. Les valeurs ci-dessous servent seulement à défaut de mesure.`) : null,
+    ligneReglage('1 s plus lent par tour : usure en moins', compteur({ valeur: E.usure, lire: lireNombre, min: 0, max: 50, pas: 1, unite: '%',
+      indice: REGLAGES_ECO.usure, etiquette: 'Usure en moins', ecrire: v => { E.usure = v; resultats = null; enregistrer(); } })),
+    ligneReglage('1 s plus lent par tour : essence en moins', compteur({ valeur: E.essence, lire: lireNombre, min: 0, max: 50, pas: 1, unite: '%',
+      indice: REGLAGES_ECO.essence, etiquette: 'Essence en moins', ecrire: v => { E.essence = v; resultats = null; enregistrer(); } })),
+    aide('Valeurs de départ inventées : mesure-les.', 'Fais un relais normal, puis un relais plus doux avec la même gomme, et coche « Relais roulé en économie » sur le second (onglet Relevés). L’app compare les deux et remplace ces valeurs par ta mesure.'));
+}
+
 // « Adresse de ce téléphone : … » (app Android seulement), à taper sur le téléphone Caméra si besoin.
 function adresseTelephone() {
   const el = h('p', { class: 'aide' });
@@ -397,7 +432,9 @@ function ecranParametres() {
         ligneReglage('Écart avant de changer de couleur', compteur({ valeur: D.modeCourse.ecart, lire: lireNombre, min: 0, max: 5, pas: 1, unite: '°',
           indice: REGLAGES_MODE.ecart, etiquette: 'Écart de couleur', ecrire: v => { D.modeCourse.ecart = v; enregistrer(); } })),
         h('p', { class: 'aide' }, 'Une case passe au rouge seulement à cet écart au-dessus de la limite, et revient au vert à cet écart en dessous : la couleur ne clignote pas.')),
-      aide('Le mode course se lance depuis l’onglet Stratégie.', "La stratégie est recalculée à chaque tour. Écran rouge PUITS pendant le tour où il faut rentrer.")),    recherche,
+      aide('Le mode course se lance depuis l’onglet Stratégie.', "La stratégie est recalculée à chaque tour. Écran rouge PUITS pendant le tour où il faut rentrer.")),
+    carteEconomie(),
+    recherche,
     carte('Temps perdu aux puits',
       aide('Tour avec arrêt − tour normal, sans rien changer.',
         "Le temps d'une piste vaut pour tous ses tracés ; un temps tapé sur un tracé ne change que lui. Dans l'écran Course, la case « Puits » reprend ce temps quand elle est vide."),
@@ -470,6 +507,8 @@ function carteRelais(c, r, rafraichir) {
       } }, icone('poubelle'))),
     sousTitre,
     h('input', { type: 'text', class: 'note', placeholder: 'Note (date, réglages…)', value: r.note || '', oninput: e => { r.note = e.target.value; enregistrer(); } }),
+    h('label', { class: 'case case-economie' }, h('input', { type: 'checkbox', checked: !!r.economie,
+      onchange: e => { r.economie = e.target.checked; enregistrer(); rafraichir(); } }), ' Relais roulé en économie (plus doucement)'),
     h('div', { class: 'defile' }, h('table', { class: 'releves' },
       h('thead', {}, h('tr', {}, h('th', {}, 'Tour'), h('th', {}, 'Temps'), h('th', {}, 'Ess. %'),
         PNEUS.map(p => h('th', {}, p)), h('th', {}, 'Excl.'), h('th', {}))),
@@ -516,6 +555,18 @@ function ligneReleve(c, r, l, i, rafraichir, redessiner) {
       onclick: () => { r.lignes.splice(i, 1); enregistrer(); redessiner(); rafraichir(); } }, icone('fermer'))));
 }
 
+// Ligne « Rythme économie » sous l'analyse : effet mesuré sur les relais « économie », ou ce qu'il faudrait pour le mesurer.
+function ligneEconomie(c) {
+  const a = effetAppris(c);
+  const doux = c.relais.filter(r => r.economie).length;
+  if (a) return h('p', { class: 'ligne-essence' }, h('span', { class: 'etiquette' }, 'Rythme économie, mesuré'),
+    h('span', {}, h('b', {}, `${fr(a.lent, 1)} s/tour plus lent`), ' → ',
+      a.usure !== null ? `usure −${fr(a.usure * a.lent * 100, 0)} %` : 'usure ?', ', ',
+      a.essence !== null ? `essence −${fr(a.essence * a.lent * 100, 0)} %` : 'essence ?'));
+  if (!doux) return null;
+  return h('p', { class: 'aide' }, 'Rythme économie : pas encore mesurable. Il faut, pour la même gomme, un relais normal et un relais « économie » plus lent, avec des temps, l’usure et l’essence.');
+}
+
 // « Ce que disent les relevés » : une carte par gomme (temps neuf, puis tient / usure / perte), essence à part.
 function blocAnalyse(c) {
   const a = analyses(c);
@@ -539,6 +590,7 @@ function blocAnalyse(c) {
         avertissement(x, g),
         x.notes.map(n => h('p', { class: 'note-analyse' }, n)));
     }),
+    ligneEconomie(c),
     h('p', { class: 'ligne-essence' }, h('span', { class: 'etiquette' }, 'Essence, tous relais'),
       conso ? h('span', {}, h('b', {}, `${fr(conso, 2)} %/tour`), ` · environ ${Math.floor(100 / conso)} tours avec un plein`) : h('span', {}, 'inconnue')),
   ];
@@ -673,6 +725,18 @@ function ligneAutresOrdres(st) {
   return h('span', { class: 'autre-ordre' }, 'Même chose dans un autre ordre : ',
     v.flatMap((x, k) => [k ? ' ; ' : '', h('b', {}, x.texte), x.plus < 0.05 ? ' (même temps)' : ` (+${fr(x.plus, 1)} s)`]));
 }
+// Relais roulés plus doucement et tampon : jusqu'où ces tours peuvent coûter avant qu'une stratégie avec plus d'arrêts
+// redevienne aussi rapide.
+function ligneTampon(st, liste) {
+  const doux = st.relais.filter(r => r.rythme > 0);
+  if (!doux.length) return null;
+  const tours = doux.reduce((a, r) => a + r.tours, 0);
+  const t = tampon(st, liste);
+  const quoi = `Économie : ${fr(doux.reduce((a, r) => a + r.rythme * r.tours, 0) / tours, 1)} s/tour plus lent sur ${tours} tour${tours > 1 ? 's' : ''}`;
+  if (!t || !(t.max > 0)) return h('span', { class: 'tampon' }, `${quoi}.`);
+  return h('span', { class: 'tampon' }, `${quoi}. ` , h('b', {}, `Tampon : ${fr(t.max, 1)} s/tour`),
+    ` : tant que ces tours ne coûtent pas plus, c'est aussi rapide que ${t.arrets} arrêts.`);
+}
 const texteArrets = st => `${st.arrets.length} arrêt${st.arrets.length > 1 ? 's' : ''}` +
   (st.arrets.length ? ' : fin du tour ' + st.plages.map(([a, b]) => (a === b ? `${a}` : `${a} à ${b}`)).join(', ') : '');
 
@@ -681,8 +745,9 @@ function barreRelais(st) {
   const N = st.relais.at(-1).fin;
   return h('div', {},
     h('div', { class: 'barre-relais', role: 'img', 'aria-label': resumeStrategie(st) },
-      st.relais.map(r => h('span', { class: `${classeGomme(r.gomme)}${r.neuf ? '' : ' memes'}`, style: `flex:${r.tours}`, title: `${nomGomme(r.gomme)} · tours ${r.debut} à ${r.fin}` },
-        `${r.neuf ? '' : '= '}${r.gomme} · ${r.tours}`))),
+      st.relais.map(r => h('span', { class: `${classeGomme(r.gomme)}${r.neuf ? '' : ' memes'}${r.rythme ? ' doux' : ''}`, style: `flex:${r.tours}`,
+        title: `${nomGomme(r.gomme)} · tours ${r.debut} à ${r.fin}${r.rythme ? ` · ${fr(r.rythme, 1)} s/tour plus lent` : ''}` },
+        `${r.neuf ? '' : '= '}${r.gomme} · ${r.tours}${r.rythme ? ' · doux' : ''}`))),
     h('div', { class: 'reperes' }, h('span', { class: 'debut' }, 'T1'),
       st.arrets.map(a => h('span', { class: 'arret-rep', style: `left:${(a.tour / N) * 100}%` }, `${a.tour}`)),
       h('span', { class: 'fin' }, `T${N}`)));
@@ -713,6 +778,7 @@ function blocResultats(c) {
           h('div', { class: 'total' }, ecrireTemps(st.total, 1)),
           barreRelais(st),
           h('div', { class: 'arrets-txt' }, st.arrets.length ? texteArrets(st) : 'Sans arrêt'),
+          ligneTampon(st, r.strategies),
           ligneAutresOrdres(st)),
         h('button', { class: 'ouvrir-detail', 'aria-expanded': String(i === ouverte), onclick: () => ouvrir(i) },
           i === ouverte ? 'Cacher le détail' : 'Voir le détail tour par tour'),
@@ -724,6 +790,7 @@ function blocResultats(c) {
         h('span', { class: 'resume' },
           h('span', { class: 'pastilles', title: resumeStrategie(st) }, st.relais.map(x => pastille(x.gomme, 'petite', !x.neuf))),
           h('span', { class: 'aide' }, texteArrets(st)),
+          ligneTampon(st, r.strategies),
           ligneAutresOrdres(st)),
         h('span', { class: 'temps' }, `+${fr(st.total - meilleur, 1)} s`, h('span', { class: 'ecart' }, ecrireTemps(st.total, 1)))),
       detail);
@@ -759,6 +826,7 @@ function detailStrategie(st, p) {
     }
     lignes.push(h('li', { class: 'relais-li' }, h('span', { class: 'puce' }, pastille(r.gomme, '', !r.neuf)),
       h('span', {}, h('b', {}, `Tours ${r.debut} à ${r.fin}`), ` (${r.tours}) · ${nomGomme(r.gomme)}${r.neuf ? '' : ' (mêmes pneus)'}`,
+        r.rythme ? h('b', { class: 'doux' }, ` · économie : ${fr(r.rythme, 1)} s/tour plus lent (vise ${ecrireTemps(r.g.tempsNeuf + r.g.perte * r.ageDebut)})`) : null,
         h('span', { class: 'aide' }, ` · fin : pneu ${fr(r.usureFin, 0)} %, essence ${fr(r.essenceFin, 0)} %`))));
   });
   return [h('ol', { class: 'etapes' }, lignes), graphique(st, p)];
@@ -769,11 +837,11 @@ function detailStrategie(st, p) {
 function parTour(st, p) {
   const tours = [];
   for (const r of st.relais) {
-    const g = p.gommes[r.gomme];
-    const essDebut = r.essenceFin + p.conso * r.tours;
+    const g = r.g || p.gommes[r.gomme], conso = r.g?.conso ?? p.conso;
+    const essDebut = r.essenceFin + conso * r.tours;
     for (let j = 0; j < r.tours; j++) {
       tours.push({ tour: r.debut + j, gomme: r.gomme, temps: g.tempsNeuf + g.perte * (r.ageDebut + j),
-        usure: 100 - g.usure * (r.ageDebut + j + 1), essence: essDebut - p.conso * (j + 1) });
+        usure: 100 - g.usure * (r.ageDebut + j + 1), essence: essDebut - conso * (j + 1) });
     }
   }
   return tours;
