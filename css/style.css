@@ -365,6 +365,11 @@ button.info[aria-expanded=true] { color: var(--accent); }
 .mc-camera { position: absolute; right: 10px; top: calc(10px + env(safe-area-inset-top)); width: 96px; z-index: 2; pointer-events: none; }
 .mc-video { width: 100%; display: block; border-radius: 8px; border: 1px solid var(--bord-fort); background: #000; }
 .mc.puits .mc-camera, .mc.jaune .mc-camera { display: none; }
+/* Téléphone « Caméra » : grande vidéo en haut, usure des 4 pneus dessous. */
+.mc-seule .mc-camera { position: static; width: auto; margin: 12px 16px 0; }
+.mc-seule .mc-video { max-height: 45vh; object-fit: contain; }
+.mc-usure { grid-template-columns: repeat(2, 96px); }
+.mc-usure .mc-temp-case { font-size: 24px; }
 .mc-centre { margin: auto 0; text-align: center; display: grid; gap: 14px; justify-items: center; }
 button.grand { font-size: 18px; padding: 16px 26px; }
 .mc-coins { width: 100%; }

@@ -66,13 +66,13 @@ export async function ouvrirCameraBarres(conteneur, opts) {
         aide: 'Touche les 4 coins du rectangle qui entoure les 4 barres des pneus (le haut des barres avant, le bas des barres arrière). Ensuite, ne bouge plus le téléphone.' });
       if (fini || !choisis) return;
       const u = mesurerBloc(capturer().img, choisis);
-      zone.replaceChildren(
+      zone.replaceChildren(...[
         h('p', {}, 'Usure lue (avant gauche, avant droit, arrière gauche, arrière droit) :'),
         h('p', { class: 'mc-moyen' }, u.map(v => (v === null ? '?' : `${fr(v, 0)} %`)).join(' · ')),
         u.some(v => v === null) ? h('p', { class: 'avertissement' }, 'Une barre n’est pas trouvée : recommence en serrant mieux les coins, ou zoome.') : null,
         h('div', { class: 'boutons' },
           h('button', { class: 'principal', onclick: () => { coins = choisis; dernieres = [u]; opts.mesure(u); fini = true; fermer(); demarrerPhotos(); } }, 'C’est bon'),
-          h('button', { onclick: refaire }, 'Recommencer')));
+          h('button', { onclick: refaire }, 'Recommencer'))].filter(Boolean));
     };
     refaire();
   }

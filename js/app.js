@@ -5,7 +5,7 @@ import { listePistes, puitsPour } from './pistes.js';
 import { h, s, toast, fr, icone, libelle, pastille, classeGomme, aide, compteur } from './ui.js';
 import { VERSION } from './version.js';
 import { boutonLecture, boutonLectureMultiple } from './lecture-ecran.js';
-import { ouvrirModeCourse, REGLAGES_MODE } from './mode-course.js';
+import { ouvrirModeCourse, REGLAGES_MODE, plugin } from './mode-course.js';
 
 let D = charger();
 sauver(D); // le premier lancement garde la course d'exemple
@@ -131,6 +131,13 @@ function champ(c, cle, etiquette, aide, opts = {}) {
     aide ? h('span', { class: 'aide' }, aide) : null);
 }
 // Boutons côte à côte (un seul choisi) reliés à c[cle].
+// « Adresse de ce téléphone : … » (app Android seulement), à taper sur le téléphone Caméra si besoin.
+function adresseTelephone() {
+  const el = h('p', { class: 'aide' });
+  plugin()?.adresse?.().then(r => { if (r?.ip) el.textContent = `Adresse de ce téléphone : ${r.ip}`; }).catch(() => {});
+  return el;
+}
+
 function segments(c, cle, options, defaut, apres) {
   const zone = h('div', { class: 'segments', style: `grid-template-columns:repeat(${options.length},1fr)` });
   const dessiner = () => zone.replaceChildren(...options.map(([v, t]) => {
@@ -378,7 +385,12 @@ function ecranParametres() {
         etiquette: 'Trop chaud au-dessus de', ecrire: v => { D.modeCourse.chaud = v; enregistrer(); } })),
       h('span', { class: 'etiquette' }, 'Caméra sur les barres : une photo toutes les'),
       segments(D.modeCourse, 'intervalle', [['10', '10 s'], ['15', '15 s'], ['30', '30 s']], REGLAGES_MODE.intervalle),
+      aide('Un 2e téléphone peut servir de caméra.', 'Installe l’app sur un 2e téléphone, choisis « Caméra » au départ du mode course et pose-le près de la télé. Il envoie l’usure au téléphone Pilote par le Wi-Fi, sans rien taper. Si ton routeur bloque cet envoi, tape ci-dessous, sur le téléphone Caméra, l’adresse du Pilote.'),
       h('details', { class: 'avance' }, h('summary', {}, 'Avancé'),
+        h('label', { class: 'etiquette', for: 'ip-pilote' }, 'Téléphone Caméra : adresse du téléphone Pilote (facultatif)'),
+        h('input', { id: 'ip-pilote', type: 'text', inputmode: 'decimal', placeholder: 'trouvé tout seul', value: D.modeCourse.ipPilote || '',
+          onchange: e => { D.modeCourse.ipPilote = e.target.value.trim(); enregistrer(); } }),
+        adresseTelephone(),
         ligneReglage('Adoucissement de la température', compteur({ valeur: D.modeCourse.adoucir, lire: lireNombre, min: 0, max: 10, pas: 1, unite: 's',
           indice: REGLAGES_MODE.adoucir, etiquette: 'Adoucissement', ecrire: v => { D.modeCourse.adoucir = v; enregistrer(); } })),
         h('p', { class: 'aide' }, '0 s = valeur brute, qui bouge à chaque freinage ; 3 s = conseillé ; 5 à 10 s = très calme, mais un vrai réchauffement apparaît plus lentement.'),

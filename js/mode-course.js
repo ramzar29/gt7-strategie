@@ -6,7 +6,7 @@ import { GOMMES, nomGomme, ecrireTemps, lireNombre, chercherDepuis, ordreStrateg
 import { fenetre } from './lecture-ecran.js';
 import { nouveauSuivi, accepterTour, noterJauges, passerTour, verifierArret, situation, aProposer, suiteDe,
   releves, relaisEnCours, pireUsure, essenceFin, corrigerPneus, annulerArret, corrigerEssence, pleinFait, arretAuPassage } from './direct.js';
-import { recevoir, nouveauFlux, pourcentEssence, adoucir, couleurTemp, simulateur } from './ps5.js';
+import { recevoir, nouveauFlux, pourcentEssence, adoucir, couleurTemp, simulateur, nouvelleLiaison, recevoirUsure, etatLiaison } from './ps5.js';
 import { ouvrirCameraBarres } from './camera-barres.js';
 import { h, toast, fr, icone, libelle, pastille, compteur } from './ui.js';
 
@@ -16,6 +16,43 @@ export { REGLAGES_MODE };
 export const plugin = () => window.Capacitor?.Plugins?.Gt7Telemetrie || null;
 const ESSAI = new URLSearchParams(location.search).has('essai');   // fausse PS5 dans le navigateur
 const DUREE_PROPOSITION = 60; // s
+const RAPPEL_CAMERA = 3000;   // ms : la Caméra renvoie sa dernière mesure (le Pilote sait qu'elle est là)
+
+// Liaison avec un 2e téléphone « Caméra » : module Android (Wi-Fi), ou entre deux onglets du navigateur pour l'essai.
+function liaison() {
+  const P = plugin();
+  if (P) return {
+    envoyer: (msg, ip) => P.envoyerUsure({ ...msg, ip: String(ip || '').trim() }).catch(() => {}),
+    ecouter: async cb => {
+      const e = await P.addListener('usure', cb);
+      await P.ecouterCamera().catch(() => {});
+      return () => { e?.remove?.(); P.arreterCamera().catch(() => {}); };
+    },
+  };
+  if (typeof BroadcastChannel === 'undefined') return null;
+  return {
+    envoyer: msg => { const ch = new BroadcastChannel('gt7-usure'); ch.postMessage({ ...msg, de: 'autre onglet' }); ch.close(); },
+    ecouter: async cb => { const ch = new BroadcastChannel('gt7-usure'); ch.onmessage = e => cb(e.data); return () => ch.close(); },
+  };
+}
+
+// Écran gardé allumé tant que `racine` est affichée ; rend la fonction qui le libère.
+function garderEcranAllume(racine) {
+  const P = plugin();
+  let verrou = null;
+  const garder = async () => {
+    if (P) { P.garderEcran({ oui: true }).catch(() => {}); return; }
+    try { verrou = await navigator.wakeLock?.request('screen'); } catch { verrou = null; }
+  };
+  const auRetour = () => { if (document.visibilityState === 'visible' && racine.isConnected) garder(); };
+  document.addEventListener('visibilitychange', auRetour);
+  garder();
+  return () => {
+    if (P) P.garderEcran({ oui: false }).catch(() => {});
+    verrou?.release?.().catch(() => {});
+    document.removeEventListener('visibilitychange', auRetour);
+  };
+}
 
 const pl = (n, mot) => `${n} ${mot}${n > 1 ? 's' : ''}`;
 const texteArrets = st => st.arrets.length ? `${pl(st.arrets.length, 'arrêt')} : fin du tour ${st.arrets.map(a => a.tour).join(', ')}` : 'Sans arrêt';
@@ -37,7 +74,20 @@ export function ouvrirModeCourse(opts) {
   let gomme = strategies[0]?.relais[0].gomme || '';
   let essence = String(lireNombre(c.essenceDepart) ?? 100);
   const zone = h('div', {});
+  const M = (opts.D.modeCourse ||= {});
+  const role = () => (M.role === 'camera' ? 'camera' : 'pilote');
+  const choixRole = h('div', { class: 'segments', style: 'grid-template-columns:repeat(2,1fr)', role: 'group', 'aria-label': 'Ce téléphone' }, [['pilote', 'Pilote'], ['camera', 'Caméra']].map(([v, t]) =>
+    h('button', { type: 'button', class: 'segment' + (role() === v ? ' actif' : ''), 'aria-pressed': String(role() === v),
+      onclick: () => { M.role = v; opts.enregistrer?.(); [...choixRole.children].forEach((b, i) => { const a = (i === 0) === (v === 'pilote'); b.classList.toggle('actif', a); b.setAttribute('aria-pressed', String(a)); }); dessiner(); } }, t)));
+  const dessinerCamera = () => zone.replaceChildren(...[
+    h('p', {}, 'Ce téléphone se pose près de la télé et filme les 4 barres d’usure. Il envoie l’usure au téléphone Pilote par le Wi-Fi.'),
+    h('p', { class: 'aide' }, 'Les deux téléphones doivent être sur le même Wi-Fi. Démarre aussi le mode course sur le Pilote. Branche ce téléphone : la caméra use la batterie.'),
+    M.ipPilote ? h('p', { class: 'aide' }, `Envoi aussi à l’adresse du Pilote : ${M.ipPilote}.`) : null,
+    h('div', { class: 'boutons' },
+      h('button', { class: 'principal', onclick: () => { fermer(); demarrerCamera(opts); } }, 'Démarrer la caméra'),
+      h('button', { onclick: fermer }, 'Annuler'))].filter(Boolean));
   const dessiner = () => {
+    if (role() === 'camera') { dessinerCamera(); return; }
     const st = strategies[choix];
     const cartes = strategies.map((x, i) => h('button', { type: 'button', class: 'choix-strat' + (i === choix ? ' actif' : ''), 'aria-pressed': String(i === choix),
       onclick: () => { choix = i; gomme = x.relais[0].gomme; dessiner(); } },
@@ -69,7 +119,64 @@ export function ouvrirModeCourse(opts) {
         h('button', { onclick: fermer }, 'Annuler'))].filter(Boolean));
   };
   dessiner();
-  corps.append(zone);
+  corps.append(h('h3', { class: 'titre-section' }, 'Ce téléphone'), choixRole, zone);
+}
+
+// ---------- Téléphone « Caméra » : filme les barres et envoie l'usure au Pilote ----------
+async function demarrerCamera(opts) {
+  const { D } = opts;
+  const M = D.modeCourse || {};
+  const lien = liaison();
+  const serie = Date.now().toString(36);
+  let k = 0, derniere = null, envoyeA = null, etatTxt = '', rappel = null, montre = null, camera = null;
+
+  const racine = h('div', { class: 'mc mc-seule avec-camera', role: 'dialog', 'aria-label': 'Caméra du mode course' });
+  const zoneCamera = h('div', { class: 'mc-camera' });
+  const contenu = h('div', { class: 'mc-contenu' });
+  const statut = h('div', { class: 'mc-statut' });
+  const pied = h('div', { class: 'mc-pied' }, statut,
+    h('div', { class: 'mc-boutons' },
+      h('button', { onclick: () => camera?.recaler() }, 'Recaler'),
+      h('button', { 'aria-label': 'Arrêter la caméra', onclick: () => { if (confirm('Arrêter la caméra ?')) quitter(); } }, icone('fermer'))));
+  racine.append(zoneCamera, contenu, pied);
+  document.body.append(racine); document.body.classList.add('sans-defilement');
+  racine.requestFullscreen?.().catch(() => {});
+  const liberer = garderEcranAllume(racine);
+
+  const quitter = () => {
+    clearInterval(rappel); clearInterval(montre);
+    camera?.arreter();
+    liberer();
+    if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+    racine.remove();
+    if (!document.querySelector('.fenetre-fond')) document.body.classList.remove('sans-defilement');
+    opts.fini?.();
+  };
+  const envoyer = () => { if (derniere && lien) { lien.envoyer({ n: `${serie}-${k}`, u: derniere }, M.ipPilote); envoyeA = Date.now(); } };
+  const cases = [0, 1, 2, 3].map(() => h('span', { class: 'mc-temp-case' }));
+  const afficher = () => {
+    if (!racine.isConnected) return;
+    cases.forEach((el, i) => { const v = derniere?.[i]; el.textContent = Number.isFinite(v) ? `${fr(v, 0)} %` : '–'; });
+    contenu.replaceChildren(h('div', { class: 'mc-infos' }, h('div', { class: 'mc-col' },
+      h('span', { class: 'mc-etiquette' }, 'Usure envoyée au Pilote'),
+      h('div', { class: 'mc-temp mc-usure', 'aria-label': 'Usure des 4 pneus' }, ...cases),
+      h('p', { class: 'aide' }, derniere ? 'Ne bouge plus ce téléphone. « Recaler » s’il a bougé.' : 'Place les 4 coins du bloc des barres.'))));
+    const parts = [];
+    if (!lien) parts.push('Envoi impossible sur cet appareil');
+    else if (envoyeA) parts.push(`Envoyé au Pilote ✓ (il y a ${Math.round((Date.now() - envoyeA) / 1000)} s)`);
+    if (etatTxt) parts.push(etatTxt);
+    statut.textContent = parts.join(' · ') || 'Caméra prête';
+    statut.classList.toggle('mauvais', !lien);
+  };
+  afficher();
+  camera = await ouvrirCameraBarres(zoneCamera, {
+    intervalle: lireNombre(M.intervalle) ?? lireNombre(REGLAGES_MODE.intervalle),
+    mesure: u => { derniere = u.map(v => (Number.isFinite(v) ? Math.round(v * 10) / 10 : null)); k++; envoyer(); afficher(); },
+    etat: t => { etatTxt = t; afficher(); },
+  });
+  if (!camera) { quitter(); return; }
+  rappel = setInterval(envoyer, RAPPEL_CAMERA);
+  montre = setInterval(afficher, 1000);
 }
 
 // ---------- Écran plein écran ----------
@@ -80,7 +187,9 @@ async function demarrer(opts) {
   const s = nouveauSuivi({ gomme: opts.gomme, essence: opts.essence, suite: opts.suite });
   const note = `Mode course ${new Date().toLocaleDateString('fr-CA')}`;
   let plan = null, libre = null, message = null, erreurCalcul = null, proposition = null, puitsVu = null, calculEnCours = false;
-  let chrono = null, verrou = null, camera = null, etatCamera = '', usureCam = null, arretEnAttente = false;
+  let chrono = null, camera = null, etatCamera = '', usureCam = null, arretEnAttente = false;
+  const L = nouvelleLiaison();
+  let arreterLiaison = null, muetteDite = false;
   let connecte = false, erreurPs5 = null, dernierRecu = null, debutTour = Date.now(), dernierTempsTour = null, arreterSimu = null;
   const flux = nouveauFlux();
   const T = [null, null, null, null], couleurs = [null, null, null, null];
@@ -98,14 +207,7 @@ async function demarrer(opts) {
   document.body.append(racine); document.body.classList.add('sans-defilement');
   racine.requestFullscreen?.().catch(() => {});   // sans attendre : la promesse peut rester en suspens
 
-  // Écran gardé allumé.
-  const garderAllume = async () => {
-    if (P) { P.garderEcran({ oui: true }).catch(() => {}); return; }
-    try { verrou = await navigator.wakeLock?.request('screen'); } catch { verrou = null; }
-  };
-  const auRetour = () => { if (document.visibilityState === 'visible' && racine.isConnected) garderAllume(); };
-  document.addEventListener('visibilitychange', auRetour);
-  garderAllume();
+  const liberer = garderEcranAllume(racine);
 
   const parler = texte => {
     if (choixReglage('voix') !== 'oui') return;
@@ -116,10 +218,10 @@ async function demarrer(opts) {
   const quitter = () => {
     clearInterval(chrono);
     arreterSimu?.();
-    if (P) { P.arreter().catch(() => {}); P.garderEcran({ oui: false }).catch(() => {}); ecouteurs.forEach(e => e?.remove?.()); }
+    if (P) { P.arreter().catch(() => {}); ecouteurs.forEach(e => e?.remove?.()); }
+    arreterLiaison?.();
     camera?.arreter();
-    verrou?.release?.().catch(() => {});
-    document.removeEventListener('visibilitychange', auRetour);
+    liberer();
     travailleur?.terminate();
     if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
     racine.remove();
@@ -169,6 +271,13 @@ async function demarrer(opts) {
     try { await P.demarrer({ ip: String(D.modeCourse?.ip || '').trim() }); } catch (e) { erreurPs5 = e.message; }
   } else if (ESSAI) arreterSimu = simulateur(recu, { duree: 15, tours: Math.round(params().tours) || 30 });
   else erreurPs5 = 'Le mode course demande l’app Android.';
+  // Usure envoyée par un 2e téléphone « Caméra » (même traitement que la caméra de ce téléphone).
+  const lien = liaison();
+  if (lien) arreterLiaison = await lien.ecouter(m => {
+    const u = recevoirUsure(L, m, Date.now());
+    muetteDite = false;
+    if (u) usureLue(u); else majStatut();
+  });
 
   // ---- Usure : caméra (facultative) ou à la main ----
   function usureLue(u) {
@@ -328,9 +437,15 @@ async function demarrer(opts) {
     if (connecte) parts.push(ESSAI && !P ? 'Fausse PS5 (essai)' : 'PS5 connectée');
     else parts.push(erreurPs5 ? `PS5 : ${erreurPs5}` : 'PS5 : en attente des données… (même Wi-Fi ? GT7 en course ?)');
     if (camera && etatCamera) parts.push(etatCamera);
+    const el = etatLiaison(L, Date.now());
+    if (el === 'connectee') parts.push('Caméra connectée');
+    else if (el === 'muette') {
+      parts.push(`Caméra muette depuis ${Math.max(1, Math.round((Date.now() - L.vue) / 60000))} min`);
+      if (!muetteDite) { muetteDite = true; toast('La caméra n’envoie plus rien : vérifie le téléphone Caméra, ou utilise « Usure ».'); }
+    }
     if (calculEnCours) parts.push('calcul…');
     statut.textContent = parts.join(' · ');
-    statut.classList.toggle('mauvais', !connecte);
+    statut.classList.toggle('mauvais', !connecte || el === 'muette');
   }
 
   function afficher() {

@@ -55,6 +55,25 @@ export function couleurTemp(prec, t, froid, chaud, ecart = 2) {
   return 'bon';
 }
 
+// ---- Liaison avec un 2e téléphone « Caméra » (usure des pneus) ----
+// La Caméra envoie { n, u } : n = numéro de la mesure (change à chaque photo), u = usure des 4 pneus en %.
+// Elle renvoie la dernière mesure toutes les quelques secondes : le Pilote sait ainsi qu'elle est toujours là.
+export const MUETTE = 60000;   // ms sans message : la caméra est muette (avertissement)
+export const nouvelleLiaison = () => ({ vue: null, n: null, de: null });
+// Rend l'usure (4 valeurs, null = pas lue) quand c'est une nouvelle mesure, sinon null.
+export function recevoirUsure(L, msg, maintenant) {
+  if (!msg || !Array.isArray(msg.u) || msg.u.length !== 4) return null;
+  const u = msg.u.map(v => (Number.isFinite(v) ? Math.min(100, Math.max(0, v)) : null));
+  if (!u.some(v => v !== null)) return null;
+  L.vue = maintenant;
+  if (msg.de) L.de = msg.de;
+  if (msg.n === L.n) return null;
+  L.n = msg.n;
+  return u;
+}
+// 'attente' (rien reçu), 'connectee' ou 'muette' (plus rien depuis MUETTE).
+export const etatLiaison = (L, maintenant, muette = MUETTE) => (L.vue === null ? 'attente' : maintenant - L.vue > muette ? 'muette' : 'connectee');
+
 // Fausse PS5 pour essayer dans le navigateur (adresse avec ?essai) : un tour toutes les `duree` s.
 export function simulateur(envoyer, { duree = 20, tours = 30 } = {}) {
   let t = 0, tour = 1, dernier = 0, essence = 50;
