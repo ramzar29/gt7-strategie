@@ -53,13 +53,19 @@ export async function ouvrirCameraBarres(conteneur, opts) {
 
   async function recaler() {
     clearInterval(minuterie); minuterie = null;
-    const { corps, fermer } = fenetre('Caméra sur les barres d’usure');
+    let fini = false;
+    // Fenêtre fermée par ✕ : les photos reprennent avec les coins d'avant (sinon la caméra ne mesurerait plus rien).
+    const { corps, fermer } = fenetre('Caméra sur les barres d’usure', () => {
+      fini = true;
+      if (minuterie) return;
+      if (coins) demarrerPhotos();
+      else opts.etat?.('Caméra : coins pas placés (Recaler)');
+    });
     const zoneZoom = cap.zoom ? h('div', { class: 'boutons' },
       h('button', { onclick: async () => { await changerZoom(-1); refaire(); } }, 'Zoom −'),
       h('button', { onclick: async () => { await changerZoom(1); refaire(); } }, 'Zoom +')) : null;
     const zone = h('div', {});
     corps.append(zoneZoom || '', zone);
-    let fini = false;
     const refaire = async () => {
       const { canvas } = capturer();
       const choisis = await choisirCoins(zone, canvas, { ok: 'Vérifier', sansCapture: true, objet: 'du bloc des 4 barres',

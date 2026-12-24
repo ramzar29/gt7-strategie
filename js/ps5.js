@@ -3,13 +3,15 @@
 // { tour (tour en cours, 0 avant le départ), tours (total), dernier (ms du dernier tour), meilleur, essence (litres),
 //   capacite, vitesse (m/s), temps: [AvG, AvD, ArG, ArD] °C (moyenne depuis l'envoi précédent), recu (ms) }.
 
-export const REMPLISSAGE = 2;     // l'essence remonte de plus de 2 points d'un coup : on fait le plein
+export const REMPLISSAGE = 2;     // l'essence remonte de plus de 2 points (sur FENETRE_PLEIN) : on fait le plein
+export const FENETRE_PLEIN = 5000; // ms : on compare au plus bas de ces dernières secondes (plein d'un coup ou peu à peu)
 export const ATTENTE_TEMPS = 2000; // ms : le dernier temps peut arriver un peu après le changement de tour
 
 export const pourcentEssence = d => (d && d.capacite > 0 && Number.isFinite(d.essence) ? Math.max(0, Math.min(100, (d.essence / d.capacite) * 100)) : null);
 
 export function nouveauFlux() {
-  return { tour: null, dernierAvant: null, changeA: null, attendu: null, essence: null, debutTour: null };
+  return { tour: null, dernierAvant: null, changeA: null, attendu: null, essence: null, debutTour: null,
+    recentes: [], remplit: false, plein: null };
 }
 
 // À chaque envoi : rend { change (tour qui commence ou null), temps: { tour, s } ou null, plein (% après le plein) ou null }.
@@ -29,9 +31,18 @@ export function recevoir(f, d, maintenant = d.recu ?? Date.now()) {
     }
   }
   if (f.attendu === null || out.temps) f.dernierAvant = d.dernier;
+  // Plein : l'essence dépasse de plus de REMPLISSAGE le plus bas des FENETRE_PLEIN dernières ms. Tant qu'elle
+  // continue de monter, chaque nouvelle valeur est rendue (le suivi corrige l'essence du début du relais).
   const e = pourcentEssence(d);
   if (e !== null) {
-    if (f.essence !== null && e - f.essence > REMPLISSAGE) out.plein = e;
+    f.recentes ||= [];
+    f.recentes = f.recentes.filter(x => maintenant - x.t <= FENETRE_PLEIN && x.t <= maintenant);
+    const bas = f.recentes.length ? Math.min(...f.recentes.map(x => x.e)) : f.essence;   // trou dans les données : dernière valeur
+    if (f.remplit) {
+      if (e > f.plein + 0.05) { out.plein = e; f.plein = e; }
+      else if (e < f.plein - 0.5) { f.remplit = false; f.recentes = []; }   // le plein est fini, on roule (oublier les valeurs du plein)
+    } else if (bas !== null && e - bas > REMPLISSAGE) { out.plein = e; f.remplit = true; f.plein = e; }
+    f.recentes.push({ t: maintenant, e });
     f.essence = e;
   }
   return out;
