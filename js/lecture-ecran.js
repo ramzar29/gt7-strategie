@@ -94,7 +94,8 @@ export function fenetre(titre, surFermeture) {
     if (!document.querySelector('.fenetre-fond')) document.body.classList.remove('sans-defilement');   // une autre fenêtre peut rester ouverte dessous
     surFermeture?.();
   };
-  document.body.append(fond); document.body.classList.add('sans-defilement');
+  // En plein écran (mode course), seul ce qui est dans l'élément plein écran se voit : la fenêtre s'ouvre dedans.
+  (document.fullscreenElement || document.body).append(fond); document.body.classList.add('sans-defilement');
   return { corps, fermer };
 }
 

@@ -90,7 +90,9 @@ export function compteur({ valeur, ecrire, pas = 1, min = 0, unite = '', indice 
 let minuterie;
 export function toast(texte) {
   let t = document.querySelector('.toast');
-  if (!t) { t = h('div', { class: 'toast' }); document.body.append(t); }
+  const lieu = document.fullscreenElement || document.body;   // en plein écran, seul ce qui est dedans se voit
+  if (!t) t = h('div', { class: 'toast' });
+  if (t.parentNode !== lieu) lieu.append(t);
   t.textContent = texte; t.classList.add('visible');
   clearTimeout(minuterie); minuterie = setTimeout(() => t.classList.remove('visible'), 2500);
 }

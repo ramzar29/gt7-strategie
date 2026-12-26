@@ -14,6 +14,34 @@
   <header id="entete"></header>
   <main id="ecran"></main>
   <nav id="onglets"></nav>
+  <script>
+    // Écrit à l'ancienne exprès (lu même par un vieux WebView) : si le téléphone ne comprend pas le code de l'app,
+    // ou si l'app n'a pas démarré après 8 s, on explique quoi mettre à jour au lieu de laisser un écran noir.
+    (function () {
+      var montre = false;
+      function vieux() {
+        if (montre) return; montre = true;
+        var d = document.createElement('div');
+        d.id = 'vieux-webview';
+        d.setAttribute('role', 'alert');
+        d.style.cssText = 'position:fixed;inset:0;top:0;left:0;right:0;bottom:0;z-index:99;background:#0b0d10;color:#e8eaed;' +
+          'font:16px/1.45 sans-serif;padding:32px 22px;overflow:auto';
+        d.innerHTML = '<h1 style="color:#ffc93c;font-size:22px;margin:0 0 14px">Mise à jour nécessaire</h1>' +
+          '<p>Ce téléphone utilise une version trop ancienne d’<b>Android System WebView</b> : GT7 Stratégie ne peut pas s’afficher.</p>' +
+          '<p><b>Play Store</b> › cherche « Android System WebView » › <b>Mettre à jour</b>.<br>Fais pareil pour <b>Google Chrome</b>.</p>' +
+          '<p>Ensuite, ferme complètement l’app et rouvre-la.</p>';
+        document.body.appendChild(d);
+      }
+      var ok = true;
+      try { new Function('var o = {}; o.a ||= 1; o.b ??= o?.c; return o;'); } catch (e) { ok = false; }
+      if (!('noModule' in document.createElement('script')) || typeof [].at !== 'function') ok = false;
+      if (!ok) { if (document.body) vieux(); else document.addEventListener('DOMContentLoaded', vieux); return; }
+      setTimeout(function () {
+        var o = document.getElementById('onglets');
+        if (o && !o.children.length) vieux();
+      }, 8000);
+    })();
+  </script>
   <script type="module" src="js/app.js"></script>
 </body>
 </html>

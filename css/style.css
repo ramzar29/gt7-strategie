@@ -29,7 +29,7 @@
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--fond); color: var(--texte); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-body { padding: env(safe-area-inset-top) 0 calc(74px + env(safe-area-inset-bottom)); }
+body { padding: var(--safe-area-inset-top, env(safe-area-inset-top)) 0 calc(74px + var(--safe-area-inset-bottom, env(safe-area-inset-bottom))); }
 main { max-width: 760px; margin: 0 auto; padding: 6px 12px 24px; }
 b, strong { font-weight: 600; }
 svg.icone-svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; display: block; }
@@ -45,7 +45,7 @@ header .titre::before { content: ""; width: 14px; height: 4px; border-radius: 2p
 
 /* ---------- Onglets du bas ---------- */
 nav#onglets { position: fixed; bottom: 0; left: 0; right: 0; display: flex; background: #101318; border-top: 1px solid var(--bord);
-  padding-bottom: env(safe-area-inset-bottom); z-index: 5; }
+  padding-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom)); z-index: 5; }
 .onglet { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 9px 0 11px; background: none; border: 0;
   color: var(--texte-3); font-size: 11.5px; border-radius: 0; position: relative; }
 .onglet-icone svg { width: 22px; height: 22px; }
@@ -223,9 +223,9 @@ b.doux { color: var(--accent, #ffc93c); font-weight: 500; }
 
 /* ---------- Fenêtres (lecture des captures, jauge) ---------- */
 body.sans-defilement { overflow: hidden; }
-.fenetre-fond { position: fixed; inset: 0; background: #000b; z-index: 20; display: flex; align-items: flex-end; justify-content: center; }
+.fenetre-fond { position: fixed; inset: 0; background: #000b; z-index: 40; display: flex; align-items: flex-end; justify-content: center; }
 .fenetre { background: var(--surface); border: 1px solid var(--bord); border-radius: 18px 18px 0 0; width: 100%; max-width: 760px;
-  max-height: 94vh; display: flex; flex-direction: column; padding-bottom: env(safe-area-inset-bottom); }
+  max-height: 94vh; display: flex; flex-direction: column; padding-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom)); }
 .fenetre-tete { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; border-bottom: 1px solid var(--bord); }
 .fenetre-tete h2 { margin: 0; font-size: 16px; }
 .fenetre-corps { overflow-y: auto; padding: 14px; }
@@ -259,7 +259,7 @@ body.sans-defilement { overflow: hidden; }
 
 /* ---------- Message ---------- */
 .toast { position: fixed; left: 50%; bottom: 88px; transform: translate(-50%, 20px); background: var(--surface-3); border: 1px solid var(--bord-fort);
-  padding: 10px 16px; border-radius: 22px; opacity: 0; transition: .2s; pointer-events: none; z-index: 30; }
+  padding: 10px 16px; border-radius: 22px; opacity: 0; transition: .2s; pointer-events: none; z-index: 50; }
 .toast.visible { opacity: 1; transform: translate(-50%, 0); }
 
 /* ---------- « Ce que le calcul utilise » ---------- */
@@ -362,7 +362,7 @@ button.info[aria-expanded=true] { color: var(--accent); }
 .choix-gomme.actif { border-color: var(--accent); background: var(--accent-doux); }
 
 .mc { position: fixed; inset: 0; z-index: 30; background: var(--fond); display: flex; flex-direction: column;
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); overflow: hidden; }
+  padding: var(--safe-area-inset-top, env(safe-area-inset-top)) var(--safe-area-inset-right, env(safe-area-inset-right)) var(--safe-area-inset-bottom, env(safe-area-inset-bottom)) var(--safe-area-inset-left, env(safe-area-inset-left)); overflow: hidden; }
 .mc-contenu { flex: 1; min-height: 0; overflow: auto; padding: 14px 16px; display: flex; flex-direction: column; }
 .mc-pied { padding: 8px 12px 10px; border-top: 1px solid var(--bord); background: #101318; }
 .mc-statut { font-size: 12.5px; color: var(--texte-2); text-align: center; margin-bottom: 6px; }
@@ -370,7 +370,7 @@ button.info[aria-expanded=true] { color: var(--accent); }
 .mc-boutons { display: flex; gap: 6px; }
 .mc-boutons button { flex: 1; padding: 11px 6px; display: inline-grid; place-items: center; }
 .mc-boutons button:last-child { flex: 0 0 52px; }
-.mc-camera { position: absolute; right: 10px; top: calc(10px + env(safe-area-inset-top)); width: 96px; z-index: 2; pointer-events: none; }
+.mc-camera { position: absolute; right: 10px; top: calc(10px + var(--safe-area-inset-top, env(safe-area-inset-top))); width: 96px; z-index: 2; pointer-events: none; }
 .mc-video { width: 100%; display: block; border-radius: 8px; border: 1px solid var(--bord-fort); background: #000; }
 .mc.puits .mc-camera, .mc.jaune .mc-camera { display: none; }
 /* Téléphone « Caméra » : grande vidéo en haut, usure des 4 pneus dessous. */
