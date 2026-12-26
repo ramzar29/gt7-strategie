@@ -438,6 +438,13 @@ button.grand { font-size: 18px; padding: 16px 26px; }
   background: #1d2a1f; color: #7ee08a; border: 1px solid #2f5a35; }
 .mc-temp-case.froid { background: #16233a; color: #7fb4ff; border-color: #2c4c80; }
 .mc-temp-case.chaud { background: #3a1616; color: #ff7b7b; border-color: #80302c; }
+/* 0.14.0 : usure des 4 pneus à côté de la température (vert ≥ 50 %, jaune, rouge sous 25 % ou le seuil) */
+.mc-roues { display: flex; flex-wrap: wrap; gap: 12px 26px; }
+.mc-roues .mc-temp { margin-top: 4px; }
+.mc-roues .mc-temp:not(.mc-usure) { grid-template-columns: repeat(2, 64px); }
+.mc-temp-case.moyen { background: #3a3216; color: #ffc93c; border-color: #806a2c; }
+.mc-temp-case.use { background: #3a1616; color: #ff7b7b; border-color: #80302c; }
+.mc-temp-case.vide { background: var(--surface-2); color: var(--texte-2); border-color: var(--bord); }
 details.avance { margin: 10px 0 4px; }
 details.avance summary { cursor: pointer; color: var(--texte-2); font-size: 14px; padding: 4px 0; }
 .bandeau-maj { display: block; margin: 6px 0; padding: 10px 12px; border-radius: 10px; background: var(--jaune, #ffc93c); color: #1a1400; font-weight: 700; text-align: center; text-decoration: none; }

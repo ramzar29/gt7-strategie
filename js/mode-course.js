@@ -6,7 +6,7 @@ import { GOMMES, nomGomme, ecrireTemps, lireNombre, chercherDepuis, ordreStrateg
 import { fenetre } from './lecture-ecran.js';
 import { nouveauSuivi, accepterTour, noterJauges, passerTour, verifierArret, situation, aProposer, suiteDe,
   releves, relaisEnCours, pireUsure, essenceFin, corrigerPneus, annulerArret, corrigerEssence, pleinFait, arretAuPassage } from './direct.js';
-import { recevoir, nouveauFlux, pourcentEssence, adoucir, couleurTemp, simulateur, nouvelleLiaison, recevoirUsure, etatLiaison } from './ps5.js';
+import { recevoir, nouveauFlux, pourcentEssence, adoucir, couleurTemp, couleurUsure, simulateur, nouvelleLiaison, recevoirUsure, etatLiaison } from './ps5.js';
 import { ouvrirCameraBarres } from './camera-barres.js';
 import { h, toast, fr, icone, libelle, pastille, compteur } from './ui.js';
 
@@ -513,6 +513,17 @@ async function demarrer(opts) {
     const age = s.tour !== null ? r.ageDebut + (s.tour - r.premierTour) : 0;
     const ess = s.tour !== null ? essenceFin(s, s.tour - 1, p.conso) : null;
     const usure = pireUsure(usureCam) ?? (s.tour !== null ? pireUsure(s.jauges[s.tour - 1]?.usure) : null);
+    // Usure des 4 pneus (Caméra, caméra de ce téléphone ou bouton Usure), placée comme les roues, comme la température.
+    const u4 = (usureCam && usureCam.some(Number.isFinite)) ? usureCam : (s.tour !== null ? s.jauges[s.tour - 1]?.usure : null);
+    const blocUsure = h('div', { class: 'mc-temp', 'aria-label': 'Usure des pneus' }, ...[0, 1, 2, 3].map(i => {
+      const v = u4?.[i];
+      const c = couleurUsure(v, p.seuilPneu);
+      return h('span', { class: 'mc-temp-case' + (c ? ` ${c}` : ' vide') }, Number.isFinite(v) ? `${fr(v, 0)} %` : '–');
+    }));
+    const avecTemp = choixReglage('temp') !== 'non';
+    const blocRoues = h('div', { class: 'mc-roues' },
+      avecTemp ? h('div', {}, h('span', { class: 'mc-etiquette' }, 'Température'), blocTemp) : null,
+      h('div', {}, h('span', { class: 'mc-etiquette' }, 'Usure'), blocUsure));
     contenu.replaceChildren(h('div', { class: 'mc-infos' },
       h('div', { class: 'mc-col' },
         h('div', { class: 'mc-tour' }, h('span', { class: 'mc-etiquette' }, 'Tour'),
@@ -523,7 +534,7 @@ async function demarrer(opts) {
         h('div', { class: 'mc-pneus' }, pastille(r.gomme, '', !r.neuf, nomGomme(r.gomme)),
           h('span', {}, `${pl(age, 'tour')} sur ces pneus`,
             usure !== null ? ` · pneu ${fr(usure, 0)} %` : '', ess !== null ? ` · essence ${fr(ess, 0)} %` : '')),
-        choixReglage('temp') !== 'non' ? blocTemp : null),
+        blocRoues),
       h('div', { class: 'mc-col' },
         h('div', { class: 'mc-arret' }, h('span', { class: 'mc-etiquette' }, 'Prochain arrêt'),
           a ? h('span', { class: 'mc-moyen' }, `fin du tour ${a.tour}`) : h('span', { class: 'mc-moyen' }, plan ? 'aucun : jusqu’à l’arrivée' : '–'),

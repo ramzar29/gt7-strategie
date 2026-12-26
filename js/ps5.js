@@ -66,6 +66,14 @@ export function couleurTemp(prec, t, froid, chaud, ecart = 2) {
   return 'bon';
 }
 
+// Couleur de l'usure d'un pneu (ce qui reste, en %) : 'bon' (≥ 50), 'moyen', 'use' (sous 25 ou sous le seuil de la course).
+export const USURE_BONNE = 50, USURE_FAIBLE = 25;
+export function couleurUsure(v, seuil = 0) {
+  if (!Number.isFinite(v)) return null;
+  if (v < Math.max(USURE_FAIBLE, Number.isFinite(seuil) ? seuil : 0)) return 'use';
+  return v >= USURE_BONNE ? 'bon' : 'moyen';
+}
+
 // ---- Liaison avec un 2e téléphone « Caméra » (usure des pneus) ----
 // La Caméra envoie { n, u } : n = numéro de la mesure (change à chaque photo), u = usure des 4 pneus en %.
 // Elle renvoie la dernière mesure toutes les quelques secondes : le Pilote sait ainsi qu'elle est toujours là.
