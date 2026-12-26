@@ -45,6 +45,24 @@ export async function ouvrirCameraBarres(conteneur, opts) {
       } else opts.etat?.('Caméra : barres introuvables (Recaler ?)');
     } catch (e) { opts.etat?.(`Caméra : ${e.message}`); } finally { occupe = false; }
   };
+  // La caméra vient de s'ouvrir : sa première image peut être noire (exposition pas prête). On attend une image
+  // qui n'est pas presque noire, au plus 3 s.
+  const attendreImage = async () => {
+    const petit = document.createElement('canvas'); petit.width = 48; petit.height = 27;
+    const ctx = petit.getContext('2d', { willReadFrequently: true });
+    const fin = Date.now() + 3000;
+    while (Date.now() < fin) {
+      if (video.videoWidth && video.readyState >= 2) {
+        ctx.drawImage(video, 0, 0, petit.width, petit.height);
+        const d = ctx.getImageData(0, 0, petit.width, petit.height).data;
+        let somme = 0;
+        for (let i = 0; i < d.length; i += 4) somme += d[i] + d[i + 1] + d[i + 2];
+        if (somme / (d.length / 4) / 3 > 12) return true;
+      }
+      await new Promise(ok => setTimeout(ok, 150));
+    }
+    return false;
+  };
   const changerZoom = async sens => {
     if (!cap.zoom) return;
     zoom = Math.min(cap.zoom.max, Math.max(cap.zoom.min, zoom + sens * Math.max(cap.zoom.step || 0.1, (cap.zoom.max - cap.zoom.min) / 10)));
@@ -61,17 +79,25 @@ export async function ouvrirCameraBarres(conteneur, opts) {
       if (coins) demarrerPhotos();
       else opts.etat?.('Caméra : coins pas placés (Recaler)');
     });
-    const zoneZoom = cap.zoom ? h('div', { class: 'boutons' },
-      h('button', { onclick: async () => { await changerZoom(-1); refaire(); } }, 'Zoom −'),
-      h('button', { onclick: async () => { await changerZoom(1); refaire(); } }, 'Zoom +')) : null;
+    const zoneBoutons = h('div', { class: 'boutons' },
+      h('button', { onclick: () => refaire() }, 'Nouvelle image'),
+      cap.zoom ? h('button', { onclick: async () => { await changerZoom(-1); refaire(); } }, 'Zoom −') : null,
+      cap.zoom ? h('button', { onclick: async () => { await changerZoom(1); refaire(); } }, 'Zoom +') : null);
     const zone = h('div', {});
-    corps.append(zoneZoom || '', zone);
+    corps.append(zoneBoutons, zone);
+    let essai = 0;
     const refaire = async () => {
+      const no = ++essai;
+      zone.replaceChildren(h('p', { class: 'aide' }, 'Image de la caméra…'));
+      await attendreImage();
+      if (fini || no !== essai) return;
       const { canvas } = capturer();
-      const choisis = await choisirCoins(zone, canvas, { ok: 'Vérifier', sansCapture: true, objet: 'du bloc des 4 barres',
+      // Vérification dès le 4e coin (le bouton sous l'image pouvait être hors de l'écran).
+      const choisis = await choisirCoins(zone, canvas, { ok: 'Vérifier', sansCapture: true, auto: true, objet: 'du bloc des 4 barres',
         aide: 'Touche les 4 coins du rectangle qui entoure les 4 barres des pneus (le haut des barres avant, le bas des barres arrière). Ensuite, ne bouge plus le téléphone.' });
-      if (fini || !choisis) return;
+      if (fini || !choisis || no !== essai) return;
       const u = mesurerBloc(capturer().img, choisis);
+      corps.scrollTop = 0;
       zone.replaceChildren(...[
         h('p', {}, 'Usure lue (avant gauche, avant droit, arrière gauche, arrière droit) :'),
         h('p', { class: 'mc-moyen' }, u.map(v => (v === null ? '?' : `${fr(v, 0)} %`)).join(' · ')),

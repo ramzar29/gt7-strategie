@@ -135,6 +135,7 @@ export function choisirCoins(corps, source, options = {}) {
       const b = vue.getBoundingClientRect();
       coins.push([((e.clientX - b.left) / b.width) * source.width, ((e.clientY - b.top) / b.height) * source.height]);
       dessiner();
+      if (options.auto && coins.length === 4) setTimeout(() => ok(coins.slice()), 250);   // on voit le cadre fermé, puis on continue
     });
     const ok4 = h('button', { class: 'principal', onclick: () => ok(coins) }, options.ok || 'Lire');
     corps.replaceChildren(
