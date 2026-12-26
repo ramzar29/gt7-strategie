@@ -17,6 +17,13 @@ export const plugin = () => window.Capacitor?.Plugins?.Gt7Telemetrie || null;
 const ESSAI = new URLSearchParams(location.search).has('essai');   // fausse PS5 dans le navigateur
 const DUREE_PROPOSITION = 60; // s
 const RAPPEL_CAMERA = 3000;   // ms : la Caméra renvoie sa dernière mesure (le Pilote sait qu'elle est là)
+const REFUS_RESEAU = 'Réseau local refusé : Paramètres › Applications › GT7 Stratégie › Autorisations › Appareils à proximité › Autoriser';
+// Android 17 : permission « Réseau local » (PS5 et téléphone Caméra). Rend false seulement si elle est refusée.
+async function autoriserReseau() {
+  const P = plugin();
+  if (!P) return true;
+  try { const r = await P.autoriserReseau(); return r?.ok !== false; } catch { return true; }   // ancienne app / pas besoin
+}
 
 // Liaison avec un 2e téléphone « Caméra » : module Android (Wi-Fi), ou entre deux onglets du navigateur pour l'essai.
 function liaison() {
@@ -178,9 +185,10 @@ async function demarrerCamera(opts) {
     else if (envoyeA) parts.push(`Envoyé au Pilote ✓ (il y a ${Math.round((Date.now() - envoyeA) / 1000)} s)`);
     if (etatTxt) parts.push(etatTxt);
     statut.textContent = parts.join(' · ') || 'Caméra prête';
-    statut.classList.toggle('mauvais', !lien);
+    statut.classList.toggle('mauvais', !lien || etatTxt === REFUS_RESEAU);
   };
   afficher();
+  if (!(await autoriserReseau())) { etatTxt = REFUS_RESEAU; afficher(); toast('Sans « Réseau local », l’usure ne peut pas partir'); }
   camera = await ouvrirCameraBarres(zoneCamera, {
     intervalle: lireNombre(M.intervalle) ?? lireNombre(REGLAGES_MODE.intervalle),
     mesure: u => { derniere = u.map(v => (Number.isFinite(v) ? Math.round(v * 10) / 10 : null)); k++; envoyer(); afficher(); },
@@ -278,6 +286,8 @@ async function demarrer(opts) {
     if (e.erreur) erreurPs5 = e.erreur;
     afficher();
   }
+  let reseauRefuse = false;
+  if (P && !(await autoriserReseau())) { reseauRefuse = true; toast('Sans « Réseau local », rien n’arrive de la PS5 ni de la Caméra'); }
   if (P) {
     ecouteurs.push(await P.addListener('donnees', recu), await P.addListener('etat', etat));
     try { await P.demarrer({ ip: String(D.modeCourse?.ip || '').trim() }); } catch (e) { erreurPs5 = e.message; }
@@ -446,6 +456,7 @@ async function demarrer(opts) {
   function majStatut() {
     if (!racine.isConnected) return;
     const parts = [];
+    if (reseauRefuse) parts.push(REFUS_RESEAU);
     if (connecte) parts.push(ESSAI && !P ? 'Fausse PS5 (essai)' : 'PS5 connectée');
     else parts.push(erreurPs5 ? `PS5 : ${erreurPs5}` : 'PS5 : en attente des données… (même Wi-Fi ? GT7 en course ?)');
     if (camera && etatCamera) parts.push(etatCamera);
@@ -457,7 +468,7 @@ async function demarrer(opts) {
     }
     if (calculEnCours) parts.push('calcul…');
     statut.textContent = parts.join(' · ');
-    statut.classList.toggle('mauvais', !connecte || el === 'muette');
+    statut.classList.toggle('mauvais', !connecte || el === 'muette' || reseauRefuse);
   }
 
   function afficher() {
