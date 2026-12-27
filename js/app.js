@@ -4,8 +4,10 @@ import { charger, sauver, nouvelleCourse, courseExemple, reparer, fusionnerRegla
 import { listePistes, puitsPour } from './pistes.js';
 import { h, s, toast, fr, icone, libelle, pastille, classeGomme, aide, compteur } from './ui.js';
 import { VERSION } from './version.js';
-import { boutonLecture, boutonLectureMultiple } from './lecture-ecran.js';
+import { boutonLecture, boutonLectureMultiple, fenetre } from './lecture-ecran.js';
 import { ouvrirModeCourse, REGLAGES_MODE, plugin } from './mode-course.js';
+import { lireConfig, ecrireConfig, synchroniser, appeler, lienInvitation, lireInvitation } from './partage.js';
+import qrcode from './qrcode.js';
 
 let D = charger();
 sauver(D); // le premier lancement garde la course d'exemple
@@ -14,7 +16,7 @@ let resultats = null;   // dernier calcul de stratégie
 let ouverte = 0;        // stratégie dont le détail est ouvert
 
 const course = () => D.courses.find(c => c.id === D.active);
-const enregistrer = () => sauver(D);
+const enregistrer = () => { sauver(D); planifierSynchro(); };
 
 // ---------- Calculs tirés des données ----------
 
@@ -439,6 +441,7 @@ function ecranParametres() {
       aide('Tour avec arrêt − tour normal, sans rien changer.',
         "Le temps d'une piste vaut pour tous ses tracés ; un temps tapé sur un tracé ne change que lui. Dans l'écran Course, la case « Puits » reprend ce temps quand elle est vide."),
       liste),
+    cartePartage(),
     carte('Sauvegarde',
       aide('Les données restent dans ce navigateur.', 'Exporter fait un fichier pour les garder ou les copier sur un autre appareil ; Importer ajoute les courses et réglages de ce fichier.'),
       h('div', { class: 'boutons' },
@@ -927,7 +930,138 @@ function graphique(st, p) {
   return h('div', { class: 'cadre-graphique' }, svg, bulle);
 }
 
+// ---------- Partage entre téléphones (0.15.0, partage.js) ----------
+
+let etatPartage = { texte: '', erreur: false };
+let synchroEnCours = false, synchroRedemandee = false, minuteurSynchro = 0;
+const occupe = () => !!document.querySelector('.mc, .fenetre-fond')
+  || ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
+const heureCourte = d => d.toLocaleTimeString('fr-CA', { hour: '2-digit', minute: '2-digit' });
+const MESSAGES_PARTAGE = { 'jeton-invalide': 'lien refusé par le serveur (invitation à refaire)', 'Failed to fetch': 'pas d’Internet' };
+
+function planifierSynchro(delai = 2000) {
+  if (!lireConfig()) return;
+  clearTimeout(minuteurSynchro);
+  minuteurSynchro = setTimeout(() => synchro(), delai);
+}
+
+async function synchro() {
+  const cfg = lireConfig();
+  if (!cfg) return;
+  if (synchroEnCours) { synchroRedemandee = true; return; }
+  synchroEnCours = true;
+  // Pendant le mode course, une fenêtre ouverte ou une saisie : on envoie seulement (rien ne change sous les doigts).
+  const lireAussi = !occupe();
+  try {
+    const { recus } = await synchroniser(D, cfg, { lireAussi });
+    ecrireConfig(cfg);
+    sauver(D);
+    etatPartage = { texte: `Synchronisé à ${heureCourte(new Date())}`, erreur: false };
+    if (recus) { resultats = null; if (!occupe()) tout(); }
+  } catch (e) {
+    ecrireConfig(cfg);
+    const m = String(e?.message || e);
+    etatPartage = { texte: 'En attente : ' + (MESSAGES_PARTAGE[m] || m), erreur: m === 'jeton-invalide' };
+  } finally {
+    synchroEnCours = false;
+    document.querySelectorAll('.etat-partage').forEach(x => { x.textContent = etatPartage.texte; x.classList.toggle('erreur', etatPartage.erreur); });
+    if (synchroRedemandee) { synchroRedemandee = false; planifierSynchro(500); }
+  }
+}
+
+async function rejoindre(texte) {
+  const inv = lireInvitation(texte);
+  if (!inv) { toast('Ce n’est pas un lien de partage GT7 Stratégie'); return false; }
+  try { await appeler(inv, 'ping'); }
+  catch (e) { toast('Serveur injoignable : ' + (MESSAGES_PARTAGE[e.message] || e.message)); return false; }
+  ecrireConfig({ ...inv, depuis: 0, meta: {}, premier: true });
+  etatPartage = { texte: 'Première synchro…', erreur: false };
+  await synchro();
+  toast('Partage activé');
+  tout();
+  return true;
+}
+
+function fenetreColler() {
+  const { corps, fermer } = fenetre('Coller le lien de partage');
+  const zone = h('textarea', { rows: 4, placeholder: 'gt7-partage:…', style: 'width:100%' });
+  corps.append(h('p', {}, 'Colle ici le lien copié sur l’autre téléphone (Réglages › Partage › Copier le lien).'), zone,
+    h('div', { class: 'boutons' }, h('button', { class: 'principal', onclick: async () => { if (await rejoindre(zone.value)) fermer(); } }, 'Rejoindre')));
+}
+
+async function fenetreScanner() {
+  if (!('BarcodeDetector' in window)) { toast('Ce téléphone ne lit pas les codes QR dans l’app : utilise « Coller un lien »'); fenetreColler(); return; }
+  let flux = null, fini = false;
+  const { corps, fermer } = fenetre('Scanner le code du partage', () => { fini = true; flux?.getTracks().forEach(p => p.stop()); });
+  const video = h('video', { playsinline: '', muted: '', autoplay: '', style: 'width:100%;border-radius:8px;background:#000' });
+  const etat = h('p', { class: 'aide' }, 'Vise le code QR montré par l’autre téléphone (Réglages › Partage › Inviter un téléphone).');
+  corps.append(video, etat);
+  try {
+    flux = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+    if (fini) { flux.getTracks().forEach(p => p.stop()); return; }
+    video.srcObject = flux; await video.play();
+    const lecteur = new BarcodeDetector({ formats: ['qr_code'] });
+    while (!fini) {
+      await new Promise(r => setTimeout(r, 300));
+      if (fini || video.readyState < 2) continue;
+      const codes = await lecteur.detect(video).catch(() => []);
+      const bon = codes.map(c => c.rawValue).find(v => lireInvitation(v));
+      if (bon) { fermer(); await rejoindre(bon); return; }
+    }
+  } catch (e) {
+    etat.textContent = 'Caméra impossible à ouvrir (' + (e?.message || e) + '). Utilise « Coller un lien ».';
+  }
+}
+
+function fenetreInvitation(cfg) {
+  const lien = lienInvitation(cfg);
+  const qr = qrcode(0, 'M'); qr.addData(lien, 'Byte'); qr.make();
+  const n = qr.getModuleCount(), marge = 4, taille = 6;
+  const toile = h('canvas', { role: 'img', 'aria-label': 'Code QR du partage', style: 'width:100%;max-width:320px;display:block;margin:0 auto;image-rendering:pixelated' });
+  toile.width = toile.height = (n + marge * 2) * taille;
+  const c = toile.getContext('2d');
+  c.fillStyle = '#fff'; c.fillRect(0, 0, toile.width, toile.height); c.fillStyle = '#000';
+  for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (qr.isDark(r, k)) c.fillRect((k + marge) * taille, (r + marge) * taille, taille, taille);
+  const { corps } = fenetre('Inviter un téléphone');
+  corps.append(toile,
+    h('p', {}, 'Sur l’autre téléphone : Réglages › Partage › Scanner le code.'),
+    h('p', { class: 'aide' }, 'Ce code donne accès à tes données : ne le montre qu’à tes propres téléphones.'));
+}
+
+async function copierLien(cfg) {
+  const lien = lienInvitation(cfg);
+  try { await navigator.clipboard.writeText(lien); toast('Lien copié'); }
+  catch {
+    const { corps } = fenetre('Lien de partage');
+    const zone = h('textarea', { rows: 4, readonly: '', style: 'width:100%' }); zone.value = lien;
+    corps.append(h('p', {}, 'Copie ce lien (appui long) :'), zone);
+  }
+}
+
+function cartePartage() {
+  const cfg = lireConfig();
+  if (!cfg) return carte('Partage entre téléphones',
+    aide('Pas de partage : les données restent sur ce téléphone.',
+      'Avec le partage, les courses, relevés et réglages sont les mêmes sur tous tes téléphones (Google Sheets « GT7 Stratégie »). Le rôle Pilote / Caméra et l’adresse du Pilote restent propres à chaque téléphone.'),
+    h('div', { class: 'boutons' },
+      h('button', { class: 'principal', onclick: fenetreScanner }, 'Scanner le code'),
+      h('button', { onclick: fenetreColler }, 'Coller un lien')));
+  return carte('Partage entre téléphones',
+    h('p', { class: 'etat-partage' + (etatPartage.erreur ? ' erreur' : '') }, etatPartage.texte || 'Partage activé'),
+    aide('Envoi 2 s après un changement, à l’ouverture et chaque minute.', 'Si deux téléphones changent la même course, le changement le plus récent gagne. Pendant le mode course, l’app envoie seulement (elle reprend les changements des autres après).'),
+    h('div', { class: 'boutons' },
+      h('button', { class: 'principal', onclick: () => { etatPartage = { texte: 'Synchro…', erreur: false }; document.querySelectorAll('.etat-partage').forEach(x => { x.textContent = etatPartage.texte; }); synchro(); } }, 'Synchroniser'),
+      h('button', { onclick: () => fenetreInvitation(cfg) }, 'Inviter un téléphone'),
+      h('button', { onclick: () => copierLien(cfg) }, 'Copier le lien'),
+      h('button', { class: 'discret', onclick: () => { if (!confirm('Quitter le partage ? Les données restent sur ce téléphone, mais ne seront plus envoyées.')) return; ecrireConfig(null); etatPartage = { texte: '', erreur: false }; tout(); toast('Partage arrêté'); } }, 'Quitter le partage')));
+}
+
 tout();
+
+// Sans partage, synchro() ne fait rien.
+synchro();
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') synchro(); });
+setInterval(() => { if (document.visibilityState === 'visible') synchro(); }, 60000);
 
 // App Android : nouvelle version publiée sur GitHub (release « vX.Y.Z » avec l'APK) → bandeau « installer »,
 // qui ouvre le téléchargement dans le navigateur. Le site web n'a plus de service worker à installer.

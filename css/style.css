@@ -448,3 +448,5 @@ button.grand { font-size: 18px; padding: 16px 26px; }
 details.avance { margin: 10px 0 4px; }
 details.avance summary { cursor: pointer; color: var(--texte-2); font-size: 14px; padding: 4px 0; }
 .bandeau-maj { display: block; margin: 6px 0; padding: 10px 12px; border-radius: 10px; background: var(--jaune, #ffc93c); color: #1a1400; font-weight: 700; text-align: center; text-decoration: none; }
+.etat-partage { margin: 0 0 8px; color: var(--vert, #6fd08c); }
+.etat-partage.erreur { color: #ff6b5e; }
