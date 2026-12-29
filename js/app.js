@@ -422,7 +422,7 @@ function ecranParametres() {
         etiquette: 'Trop chaud au-dessus de', ecrire: v => { D.modeCourse.chaud = v; enregistrer(); } })),
       h('span', { class: 'etiquette' }, 'Caméra sur les barres : une mesure toutes les'),
       segments(D.modeCourse, 'intervalle', [['10', '10 s'], ['15', '15 s'], ['30', '30 s']], REGLAGES_MODE.intervalle),
-      aide('Un 2e téléphone peut servir de caméra.', 'Installe l’app sur un 2e téléphone, choisis « Caméra » au départ du mode course et pose-le face à la télé, zoomé sur les 4 barres des pneus. Il trouve les barres seul (rien à placer) et envoie l’usure au téléphone Pilote par le Wi-Fi, sans rien taper. Si ton routeur bloque cet envoi, tape ci-dessous, sur le téléphone Caméra, l’adresse du Pilote.'),
+      aide('Un 2e téléphone peut servir de caméra.', 'Installe l’app sur un 2e téléphone, choisis « Caméra » au départ du mode course et pose-le face à la télé, zoomé sur les 4 barres des pneus. Il trouve les barres seul (rien à placer). Sur le Pilote, le bouton « Caméra » montre son image et permet de corriger les lignes vertes. Il envoie l’usure au téléphone Pilote par le Wi-Fi, sans rien taper. Si ton routeur bloque cet envoi, tape ci-dessous, sur le téléphone Caméra, l’adresse du Pilote.'),
       h('details', { class: 'avance' }, h('summary', {}, 'Avancé'),
         h('label', { class: 'etiquette', for: 'ip-pilote' }, 'Téléphone Caméra : adresse du téléphone Pilote (facultatif)'),
         h('input', { id: 'ip-pilote', type: 'text', inputmode: 'decimal', placeholder: 'trouvé tout seul', value: D.modeCourse.ipPilote || '',

@@ -258,3 +258,27 @@ export function confirmer(S, u, saut = 12, pareil = 6) {
   S.doute = null; S.bon = u.map((v, i) => v ?? S.bon?.[i] ?? null);
   return u;
 }
+
+// ---- Rectangles modifiés à la main (0.17.0)
+export const centres = ({ M }) => CENTRES.map(([x, y]) => projeter(M, x, y));
+// Pose dont les 4 barres ont ces centres (AvG, AvD, ArG, ArD, en pixels) : 4 points = une perspective. null si la forme
+// est impossible (barres croisées ou presque alignées).
+export function poseDepuisCentres(P, dw = DW, dh = 0.5) {
+  if (!Array.isArray(P) || P.length !== 4 || !P.every(p => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite))) return null;
+  const tour = [P[0], P[1], P[3], P[2]], aire = i => { const [a, b, c] = [tour[i], tour[(i + 1) % 4], tour[(i + 2) % 4]]; return (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]); };
+  if (![0, 1, 2, 3].every(i => aire(i) > 40)) return null;
+  const A = [], b = [];
+  CENTRES.forEach(([u, v], i) => { const [x, y] = P[i]; A.push([u, v, 1, 0, 0, 0, -u * x, -v * x], [0, 0, 0, u, v, 1, -u * y, -v * y]); b.push(x, y); });
+  const m = resoudre(A, b); if (!m || !m.every(Number.isFinite)) return null;
+  const borne = (v, a, c, d) => (Number.isFinite(v) ? Math.max(a, Math.min(c, v)) : d);
+  return { M: [...m, 1], dw: borne(dw, 0.12, 0.21, DW), dh: borne(dh, 0.46, 0.55, 0.5) };
+}
+// Rectangles posés à la main un peu à côté : on cale depuis cette pose et ses alentours, la meilleure note gagne.
+export function calerAutour(img, pose) {
+  const m = reduire(img), P = centres(pose), h = Math.hypot(P[2][0] - P[0][0], P[2][1] - P[0][1]) / (2 * HY); let r = null;
+  for (const dx of [0, -0.22, 0.22]) for (const dy of [0, -0.22, 0.22]) {
+    const p = poseDepuisCentres(P.map(([x, y]) => [x + dx * h, y + dy * h]), pose.dw, pose.dh), q = p && conclure(img, m, calerBarres(img, p));
+    if (q && (!r || q.note > r.note + 0.005)) r = q;
+  }
+  return r;
+}

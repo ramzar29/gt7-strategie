@@ -381,6 +381,12 @@ button.info[aria-expanded=true] { color: var(--accent); }
 .mc-lignes { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .mc-lignes polygon { fill: none; stroke: #2bd64f; stroke-width: 2; vector-effect: non-scaling-stroke; }
 .mc-zoom { display: contents; }
+/* Vue de la caméra depuis le Pilote. */
+.vue-camera { display: block; width: 100%; max-height: 62vh; background: #000; border-radius: 8px; margin: 8px 0; touch-action: none; user-select: none; }
+.vue-camera polygon { fill: none; stroke: #2bd64f; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.vue-camera polygon.modifiee { fill: #2bd64f22; }
+.vue-camera polygon.choisie { stroke: #ffc93c; fill: #ffc93c33; }
+.vue-camera text { fill: #ffc93c; stroke: #000; stroke-width: 3px; paint-order: stroke; font-weight: 700; }
 .mc-usure { grid-template-columns: repeat(2, 96px); }
 .mc-usure .mc-temp-case { font-size: 20px; white-space: nowrap; }
 .mc-centre { margin: auto 0; text-align: center; display: grid; gap: 14px; justify-items: center; }

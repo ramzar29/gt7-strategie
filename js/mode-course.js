@@ -8,6 +8,7 @@ import { nouveauSuivi, accepterTour, noterJauges, passerTour, verifierArret, sit
   releves, relaisEnCours, pireUsure, essenceFin, corrigerPneus, annulerArret, corrigerEssence, pleinFait, arretAuPassage } from './direct.js';
 import { recevoir, nouveauFlux, pourcentEssence, adoucir, couleurTemp, couleurUsure, simulateur, nouvelleLiaison, recevoirUsure, etatLiaison, ETATS_CAMERA } from './ps5.js';
 import { ouvrirCameraBarres } from './camera-barres.js';
+import { ouvrirVueCamera } from './vue-camera.js';
 import { h, toast, fr, icone, libelle, pastille, compteur } from './ui.js';
 
 import { REGLAGES_MODE } from './stockage.js';
@@ -35,13 +36,32 @@ function liaison() {
       await P.ecouterCamera().catch(() => {});
       return () => { e?.remove?.(); P.arreterCamera().catch(() => {}); };
     },
+    // Vue de la caméra (0.17.0) : la Caméra répond aux questions du Pilote (TCP, sur le Wi-Fi seulement).
+    servir: async cb => {
+      const e = await P.addListener('demande', async ({ id, texte }) => P.repondreDemande({ id, texte: JSON.stringify(await reponseA(cb, texte)) }).catch(() => {}));
+      await P.servirCamera().catch(() => {});
+      return () => { e?.remove?.(); P.arreterServir().catch(() => {}); };
+    },
+    demander: async (ip, d) => JSON.parse((await P.demanderCamera({ ip: String(ip || ''), texte: JSON.stringify(d) })).texte),
   };
   if (typeof BroadcastChannel === 'undefined') return null;
   return {
     envoyer: msg => { const ch = new BroadcastChannel('gt7-usure'); ch.postMessage({ ...msg, de: 'autre onglet' }); ch.close(); },
     ecouter: async cb => { const ch = new BroadcastChannel('gt7-usure'); ch.onmessage = e => cb(e.data); return () => ch.close(); },
+    servir: async cb => {
+      const ch = new BroadcastChannel('gt7-vue');
+      ch.onmessage = async e => { if (e.data.texte) ch.postMessage({ id: e.data.id, r: await reponseA(cb, e.data.texte) }); };
+      return () => ch.close();
+    },
+    demander: (_ip, d) => new Promise((ok, non) => {
+      const ch = new BroadcastChannel('gt7-vue'), id = Math.random().toString(36).slice(2);
+      const fin = setTimeout(() => { ch.close(); non(new Error('pas de réponse')); }, 9000);
+      ch.onmessage = e => { if (e.data.id === id && e.data.r) { clearTimeout(fin); ch.close(); ok(e.data.r); } };
+      ch.postMessage({ id, texte: JSON.stringify(d) });
+    }),
   };
 }
+async function reponseA(cb, texte) { try { return await cb(JSON.parse(texte)); } catch (e) { return { erreur: e.message }; } }
 
 // Écran gardé allumé tant que `racine` est affichée ; rend la fonction qui le libère.
 function garderEcranAllume(racine) {
@@ -147,7 +167,7 @@ async function demarrerCamera(opts) {
   const M = D.modeCourse || {};
   const lien = liaison();
   const serie = Date.now().toString(36);
-  let k = 0, derniere = null, envoyeA = null, etatCam = null, detail = '', duree = null, probleme = null, rappel = null, montre = null, camera = null;
+  let k = 0, derniere = null, envoyeA = null, etatCam = null, detail = '', duree = null, probleme = null, rappel = null, montre = null, camera = null, arreterServir = null;
 
   const racine = h('div', { class: 'mc mc-seule avec-camera', role: 'dialog', 'aria-label': 'Caméra du mode course' });
   const zoneCamera = h('div', { class: 'mc-camera' });
@@ -166,6 +186,7 @@ async function demarrerCamera(opts) {
 
   const quitter = () => {
     clearInterval(rappel); clearInterval(montre);
+    arreterServir?.();
     camera?.arreter();
     liberer();
     if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
@@ -181,7 +202,7 @@ async function demarrerCamera(opts) {
     contenu.replaceChildren(h('div', { class: 'mc-infos' }, h('div', { class: 'mc-col' },
       h('span', { class: 'mc-etiquette' }, 'Usure envoyée au Pilote'),
       h('div', { class: 'mc-temp mc-usure', 'aria-label': 'Usure des 4 pneus' }, ...cases),
-      h('p', { class: 'aide' }, etatCam === 'trouvees'
+      h('p', { class: 'aide' }, ['trouvees', 'manuel'].includes(etatCam)
         ? 'Barres trouvées (en vert). Tu peux aller rouler : si ce téléphone bouge, l’app les recherche seule.'
         : 'Pointe la caméra sur les 4 barres des pneus et zoome : le bloc doit prendre au moins le quart de l’image. L’app les trouve seule, dès que la course est affichée.'))));
     const parts = [];
@@ -209,6 +230,7 @@ async function demarrerCamera(opts) {
   if (camera.zoomer) zoneZoom.replaceChildren(
     h('button', { 'aria-label': 'Zoom moins', onclick: () => camera.zoomer(-1) }, 'Zoom −'),
     h('button', { 'aria-label': 'Zoom plus', onclick: () => camera.zoomer(1) }, 'Zoom +'));
+  arreterServir = await lien?.servir?.(d => camera.repondre(d));
   rappel = setInterval(envoyer, RAPPEL_CAMERA);
   montre = setInterval(afficher, 1000);
 }
@@ -221,7 +243,7 @@ async function demarrer(opts) {
   const s = nouveauSuivi({ gomme: opts.gomme, essence: opts.essence, suite: opts.suite });
   const note = `Mode course ${new Date().toLocaleDateString('fr-CA')}`;
   let plan = null, libre = null, autres = [], message = null, erreurCalcul = null, proposition = null, puitsVu = null, calculEnCours = false;
-  let chrono = null, camera = null, etatCamera = '', usureCam = null, arretEnAttente = false;
+  let chrono = null, camera = null, fermerVue = null, etatCamera = '', usureCam = null, arretEnAttente = false;
   const L = nouvelleLiaison();
   let arreterLiaison = null, muetteDite = false;
   let connecte = false, erreurPs5 = null, dernierRecu = null, debutTour = Date.now(), dernierTempsTour = null, arreterSimu = null;
@@ -252,6 +274,7 @@ async function demarrer(opts) {
   const quitter = () => {
     clearInterval(chrono);
     arreterSimu?.();
+    fermerVue?.();
     if (P) { P.arreter().catch(() => {}); ecouteurs.forEach(e => e?.remove?.()); }
     arreterLiaison?.();
     camera?.arreter();
@@ -325,9 +348,23 @@ async function demarrer(opts) {
     afficher();
   }
   async function allumerCamera() {
-    if (camera) { camera.chercher(); return; }
+    if (camera) return;
     camera = await ouvrirCameraBarres(zoneCamera, { intervalle: reglage('intervalle'), mesure: usureLue, etat: o => { etatCamera = `Caméra de cet appareil : ${ETATS_CAMERA[o.etat]}`; majStatut(); } });
     afficher();
+  }
+  // Bouton « Caméra » : vue de la caméra du 2e téléphone s'il est là, sinon de celle de cet appareil (à allumer).
+  function voirCamera() {
+    if (etatLiaison(L, Date.now()) === 'connectee' && L.etat) { fermerVue = ouvrirVueCamera({ demander: d => lien.demander(L.de, d) }); return; }
+    if (camera) {
+      fermerVue = ouvrirVueCamera({ demander: d => (camera ? camera.repondre(d) : Promise.reject(new Error('caméra éteinte'))),
+        eteindre: () => { camera?.arreter(); camera = null; etatCamera = ''; afficher(); } });
+      return;
+    }
+    const { corps, fermer } = fenetre('Caméra');
+    corps.append(h('p', {}, 'Aucun téléphone « Caméra » n’est connecté. Tu peux aussi pointer la caméra de cet appareil sur les barres des pneus.'),
+      h('div', { class: 'boutons' },
+        h('button', { class: 'principal', onclick: async () => { fermer(); await allumerCamera(); if (camera) voirCamera(); } }, 'Utiliser cette caméra'),
+        h('button', { onclick: fermer }, 'Annuler')));
   }
   function usureMain() {
     const { corps, fermer } = fenetre('Usure du pire pneu');
@@ -494,7 +531,7 @@ async function demarrer(opts) {
     racine.classList.toggle('jaune', !!proposition && !enPuits());
     if (enPuits()) {
       const a = plan.arrets[0];
-      if (puitsVu !== s.tour) { puitsVu = s.tour; navigator.vibrate?.([400, 150, 400, 150, 400]); parler(`Puits à la fin de ce tour. ${quoiFaire(a)}.`); }
+      if (puitsVu !== s.tour) { puitsVu = s.tour; fermerVue?.(); navigator.vibrate?.([400, 150, 400, 150, 400]); parler(`Puits à la fin de ce tour. ${quoiFaire(a)}.`); }
       if (proposition) { s.gain = proposition.gain; proposition = null; }
       contenu.replaceChildren(h('div', { class: 'mc-puits' },
         h('div', { class: 'mc-puits-mot' }, 'PUITS'),
@@ -563,7 +600,7 @@ async function demarrer(opts) {
     pied.replaceChildren(statut,
       h('div', { class: 'mc-boutons' },
         h('button', { onclick: usureMain }, 'Usure'),
-        h('button', { onclick: allumerCamera }, camera ? 'Chercher' : 'Caméra'),
+        h('button', { onclick: voirCamera }, 'Caméra'),
         h('button', { onclick: corriger }, 'Corriger'),
         h('button', { 'aria-label': 'Quitter le mode course', onclick: () => { if (confirm('Quitter le mode course ?')) quitter(); } }, icone('fermer'))));
     majTemp();

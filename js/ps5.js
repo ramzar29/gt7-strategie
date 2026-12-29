@@ -76,10 +76,10 @@ export function couleurUsure(v, seuil = 0) {
 
 // ---- Liaison avec un 2e téléphone « Caméra » (usure des pneus) ----
 // La Caméra envoie { n, u, e } : n = numéro de la mesure (change à chaque mesure), u = usure des 4 pneus en % (absente tant
-// que rien n'est lu), e = état de la recherche des barres ('cherche', 'trouvees', 'perdues' ; absent avant la 0.16.0).
+// que rien n'est lu), e = état de la recherche des barres ('cherche', 'trouvees', 'perdues', 'manuel' ; absent avant la 0.16.0).
 // Elle renvoie la dernière mesure toutes les quelques secondes : le Pilote sait ainsi qu'elle est toujours là.
 export const MUETTE = 60000;   // ms sans message : la caméra est muette (avertissement)
-export const ETATS_CAMERA = { cherche: 'cherche les barres…', trouvees: 'barres trouvées', perdues: 'barres perdues (rapproche ou zoome)' };
+export const ETATS_CAMERA = { cherche: 'cherche les barres…', trouvees: 'barres trouvées', perdues: 'barres perdues (rapproche ou zoome)', manuel: 'lignes placées à la main' };
 export const nouvelleLiaison = () => ({ vue: null, n: null, de: null, etat: null });
 // Rend l'usure (4 valeurs, null = pas lue) quand c'est une nouvelle mesure, sinon null.
 export function recevoirUsure(L, msg, maintenant) {

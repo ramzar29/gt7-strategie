@@ -1,7 +1,9 @@
 // Caméra du mode course : téléphone pointé sur les 4 barres d'usure de la télé. Rien à placer (0.16.0) : l'app cherche
 // les barres seule (barres.js, dans un worker), les suit à chaque photo et les recherche si elle les perd.
+// Rectangles modifiés depuis la vue (vue-camera.js) : `repondre`.
 // Mesure = 5 images en 1 s, valeur du milieu. Mise au point continue, exposition baissée et zoom si le téléphone le permet.
-import { trouverBarres, suivreBarres, cadres, memeEndroit, mediane, confirmer } from './barres.js';
+import { cadres, centres, memeEndroit, mediane, confirmer, poseDepuisCentres } from './barres.js';
+import { FAIRE } from './oeil.js';
 import { h, s, toast } from './ui.js';
 
 const IMAGES = 5, ENTRE_IMAGES = 200;   // une mesure
@@ -9,8 +11,8 @@ const FOIS = 3;                         // mêmes barres trouvées 3 fois de sui
 const EXPOSITIONS = [-1, 0, -2];        // essayées tour à tour tant que rien n'est trouvé (télé trop claire à l'image)
 
 // conteneur : où mettre la vidéo ; opts = { intervalle (s), mesure(usure[4]), etat({ etat, texte, ms }) }.
-// etat : 'cherche' (pas encore trouvées), 'trouvees', 'perdues'.
-// Rend { chercher(), zoomer(sens) ou null, arreter() } ou null si la caméra ne s'ouvre pas.
+// etat : 'cherche' (pas encore trouvées), 'trouvees', 'perdues', 'manuel' (rectangles gardés tels que placés à la main).
+// Rend { chercher(), zoomer(sens) ou null, repondre(question), arreter() } ou null si la caméra ne s'ouvre pas.
 export async function ouvrirCameraBarres(conteneur, opts) {
   let flux;
   try {
@@ -46,9 +48,9 @@ export async function ouvrirCameraBarres(conteneur, opts) {
     ouvrier.onmessage = e => { attentes.get(e.data.no)?.(e.data); attentes.delete(e.data.no); };
     ouvrier.onerror = () => { ouvrier = null; attentes.forEach(ok => ok({ r: null, ms: 0 })); attentes.clear(); };
   }
-  const calculer = (img, pose = null) => {
-    if (!ouvrier) { const t = performance.now(), r = pose ? suivreBarres(img, pose) : trouverBarres(img); return Promise.resolve({ r, ms: Math.round(performance.now() - t) }); }
-    return new Promise(ok => { attentes.set(++no, ok); ouvrier.postMessage({ no, img: { width: img.width, height: img.height, data: img.data }, pose }, [img.data.buffer]); });
+  const calculer = (img, mode, pose = null) => {
+    if (!ouvrier) { const t = performance.now(), r = FAIRE[mode](img, pose); return Promise.resolve({ r, ms: Math.round(performance.now() - t) }); }
+    return new Promise(ok => { attentes.set(++no, ok); ouvrier.postMessage({ no, img: { width: img.width, height: img.height, data: img.data }, mode, pose }, [img.data.buffer]); });
   };
 
   const toile = document.createElement('canvas'), ctx = toile.getContext('2d', { willReadFrequently: true });
@@ -61,18 +63,19 @@ export async function ouvrirCameraBarres(conteneur, opts) {
 
   let vivant = true, tache = 0, reveil = null;
   let pose = null, taille = null, vue = null, fois = 0, echecs = 0, dejaTrouvees = false, memoire = { bon: null, doute: null };
+  let fixe = false, etatDit = 'cherche', derniereUsure = null, derniereMesure = 0;   // fixe : pose gardée telle que placée à la main
   const dormir = ms => new Promise(ok => { const t = setTimeout(ok, ms); reveil = () => { clearTimeout(t); ok(); }; });
-  const dire = (etat, texte, ms = null) => { if (vivant) opts.etat?.({ etat, texte, ms }); };
+  const dire = (etat, texte, ms = null) => { etatDit = etat; if (vivant) opts.etat?.({ etat, texte, ms }); };
   const dessiner = p => {
     lignes.setAttribute('viewBox', `0 0 ${video.videoWidth || 16} ${video.videoHeight || 9}`);
     lignes.replaceChildren(...(p ? cadres(p).map(c => s('polygon', { points: c.map(q => q.map(v => v.toFixed(1)).join(',')).join(' ') })) : []));
   };
-  const oublier = () => { pose = null; vue = null; fois = 0; dessiner(null); };
+  const oublier = () => { pose = null; fixe = false; derniereUsure = null; vue = null; fois = 0; dessiner(null); };
 
   // Une recherche dans toute l'image. Rend la pause avant la suite (ms).
   async function rechercher(t) {
     const img = capturer(); if (!img) return 300;
-    const w = img.width, H = img.height, { r, ms } = await calculer(img);
+    const w = img.width, H = img.height, { r, ms } = await calculer(img, 'trouver');
     if (!vivant || t !== tache) return 0;
     const etat = dejaTrouvees ? 'perdues' : 'cherche';
     if (!r) {
@@ -91,11 +94,12 @@ export async function ouvrirCameraBarres(conteneur, opts) {
 
   // Une mesure : 5 images, les barres suivies de l'une à l'autre.
   async function mesurer(t) {
-    const lectures = []; let total = 0, p = pose;
+    const lectures = [], bon = fixe ? 'manuel' : 'trouvees'; let total = 0, p = pose;
+    derniereMesure = performance.now();
     for (let i = 0; i < IMAGES; i++) {
       const debut = performance.now(), img = capturer();
       if (img && img.width === taille[0] && img.height === taille[1]) {   // téléphone tourné : l'image change de forme
-        const { r, ms } = await calculer(img, p);
+        const { r, ms } = await calculer(img, fixe ? 'lire' : 'suivre', p);
         if (!vivant || t !== tache) return 0;
         total += ms; if (r) { p = r; lectures.push(r.usure); }
       }
@@ -108,12 +112,13 @@ export async function ouvrirCameraBarres(conteneur, opts) {
     const doutait = !!memoire.doute, u = confirmer(memoire, mediane(lectures));
     if (!u) {
       // Saut étonnant : relu tout de suite ; s'il change encore, on recherche les barres au complet.
-      if (doutait) oublier();
-      dire('trouvees', 'valeur à confirmer', total);
+      if (doutait && !fixe) oublier();
+      dire(bon, 'valeur à confirmer', total);
       return 1500;
     }
-    opts.mesure(u);
-    dire('trouvees', null, total);
+    derniereUsure = u;
+    if (u.some(Number.isFinite)) opts.mesure(u);
+    dire(bon, null, total);
     return Math.max(5, opts.intervalle || 15) * 1000;
   }
 
@@ -132,6 +137,43 @@ export async function ouvrirCameraBarres(conteneur, opts) {
     await regler({ zoom });
     chercher();
   };
+
+  // ---- Questions de la vue (cet appareil, ou le Pilote par le Wi-Fi) : { q: 'voir' | 'zoom' | 'chercher' | 'poser', pres, … }
+  const toileVue = document.createElement('canvas');
+  function voir({ pres }) {
+    const W = video.videoWidth, H = video.videoHeight; if (!W || video.readyState < 2) return { erreur: 'caméra pas prête' };
+    const p = pose || vue; let x = 0, y = 0, w = W, h2 = H;
+    if (pres && p) {   // de près : le bloc des barres et un peu autour
+      const c = cadres(p).flat(), xs = c.map(q => q[0]), ys = c.map(q => q[1]), l = Math.max(...xs) - Math.min(...xs), m = Math.max(...ys) - Math.min(...ys);
+      x = Math.max(0, Math.floor(Math.min(...xs) - l * 0.35)); y = Math.max(0, Math.floor(Math.min(...ys) - m * 0.35));
+      w = Math.min(W - x, Math.ceil(l * 1.7)); h2 = Math.min(H - y, Math.ceil(m * 1.7));
+      if (w < 20 || h2 < 20) { x = 0; y = 0; w = W; h2 = H; }
+    }
+    const k = Math.min(1, 1100 / Math.max(w, h2));
+    toileVue.width = Math.round(w * k); toileVue.height = Math.round(h2 * k);
+    toileVue.getContext('2d').drawImage(video, x, y, w, h2, 0, 0, toileVue.width, toileVue.height);
+    // Quelqu'un regarde : mesures plus rapprochées, pour que les rectangles suivent l'image.
+    if (pose && performance.now() - derniereMesure > 4000) reveil?.();
+    return { image: toileVue.toDataURL('image/jpeg', 0.7), x, y, w, h: h2, etat: etatDit, usure: derniereUsure, zoom: !!cap.zoom,
+      ...(p ? { cadres: cadres(p), centres: centres(p), dw: p.dw, dh: p.dh } : {}) };
+  }
+  async function poser(d) {
+    const p = poseDepuisCentres(d.centres, d.dw, d.dh), img = capturer();
+    if (!p || !img) return { erreur: p ? 'caméra pas prête' : 'forme impossible' };
+    const w = img.width, H = img.height;
+    const r = d.fixe ? p : (await calculer(img, 'caler', p)).r;
+    if (!r) return { ...voir(d), cale: false };
+    tache++; oublier();
+    pose = r; taille = [w, H]; fixe = !!d.fixe; dejaTrouvees = true; echecs = 0; memoire = { bon: null, doute: null };
+    dessiner(r); dire(fixe ? 'manuel' : 'trouvees'); reveil?.();
+    return { ...voir(d), cale: true };
+  }
+  async function repondre(d) {
+    if (d.q === 'poser') return poser(d);
+    if (d.q === 'zoom' && cap.zoom) await zoomer(d.sens > 0 ? 1 : -1);
+    if (d.q === 'chercher') chercher();
+    return voir(d);
+  }
   const arreter = () => { vivant = false; reveil?.(); ouvrier?.terminate(); flux.getTracks().forEach(t => t.stop()); conteneur.replaceChildren(); };
-  return { chercher, zoomer: cap.zoom ? zoomer : null, arreter };
+  return { chercher, zoomer: cap.zoom ? zoomer : null, repondre, arreter };
 }
