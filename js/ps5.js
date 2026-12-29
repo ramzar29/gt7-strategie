@@ -75,13 +75,17 @@ export function couleurUsure(v, seuil = 0) {
 }
 
 // ---- Liaison avec un 2e téléphone « Caméra » (usure des pneus) ----
-// La Caméra envoie { n, u } : n = numéro de la mesure (change à chaque photo), u = usure des 4 pneus en %.
+// La Caméra envoie { n, u, e } : n = numéro de la mesure (change à chaque mesure), u = usure des 4 pneus en % (absente tant
+// que rien n'est lu), e = état de la recherche des barres ('cherche', 'trouvees', 'perdues' ; absent avant la 0.16.0).
 // Elle renvoie la dernière mesure toutes les quelques secondes : le Pilote sait ainsi qu'elle est toujours là.
 export const MUETTE = 60000;   // ms sans message : la caméra est muette (avertissement)
-export const nouvelleLiaison = () => ({ vue: null, n: null, de: null });
+export const ETATS_CAMERA = { cherche: 'cherche les barres…', trouvees: 'barres trouvées', perdues: 'barres perdues (rapproche ou zoome)' };
+export const nouvelleLiaison = () => ({ vue: null, n: null, de: null, etat: null });
 // Rend l'usure (4 valeurs, null = pas lue) quand c'est une nouvelle mesure, sinon null.
 export function recevoirUsure(L, msg, maintenant) {
-  if (!msg || !Array.isArray(msg.u) || msg.u.length !== 4) return null;
+  if (!msg) return null;
+  if (Object.hasOwn(ETATS_CAMERA, msg.e)) { L.etat = msg.e; L.vue = maintenant; if (msg.de) L.de = msg.de; }
+  if (!Array.isArray(msg.u) || msg.u.length !== 4) return null;
   const u = msg.u.map(v => (Number.isFinite(v) ? Math.min(100, Math.max(0, v)) : null));
   if (!u.some(v => v !== null)) return null;
   L.vue = maintenant;

@@ -111,7 +111,7 @@ async function chargerImage(fichier) {
 }
 
 // Photo : on touche les 4 coins de l'image de la télé.
-export function choisirCoins(corps, source, options = {}) {
+function choisirCoins(corps, source) {
   return new Promise(ok => {
     const coins = [];
     const NOMS = ['en haut à gauche', 'en haut à droite', 'en bas à droite', 'en bas à gauche'];
@@ -127,7 +127,7 @@ export function choisirCoins(corps, source, options = {}) {
       ctx.beginPath(); coins.forEach(([x, y], i) => (i ? ctx.lineTo(x * k, y * k) : ctx.moveTo(x * k, y * k)));
       if (coins.length === 4) ctx.closePath(); ctx.stroke();
       coins.forEach(([x, y]) => { ctx.beginPath(); ctx.arc(x * k, y * k, 8, 0, 7); ctx.fill(); });
-      consigne.textContent = coins.length < 4 ? `Touche le coin ${options.objet || "de l'image de la télé"} ${NOMS[coins.length]} (${coins.length + 1}/4).` : 'Les 4 coins sont placés.';
+      consigne.textContent = coins.length < 4 ? `Touche le coin de l'image de la télé ${NOMS[coins.length]} (${coins.length + 1}/4).` : 'Les 4 coins sont placés.';
       ok4.disabled = coins.length < 4;
     };
     vue.addEventListener('pointerdown', e => {
@@ -135,14 +135,13 @@ export function choisirCoins(corps, source, options = {}) {
       const b = vue.getBoundingClientRect();
       coins.push([((e.clientX - b.left) / b.width) * source.width, ((e.clientY - b.top) / b.height) * source.height]);
       dessiner();
-      if (options.auto && coins.length === 4) setTimeout(() => ok(coins.slice()), 250);   // on voit le cadre fermé, puis on continue
     });
-    const ok4 = h('button', { class: 'principal', onclick: () => ok(coins) }, options.ok || 'Lire');
+    const ok4 = h('button', { class: 'principal', onclick: () => ok(coins) }, 'Lire');
     corps.replaceChildren(
-      h('p', { class: 'aide' }, options.aide || "C'est une photo de l'écran : pour la redresser, touche les 4 coins de l'image du jeu, dans l'ordre."),
+      h('p', { class: 'aide' }, "C'est une photo de l'écran : pour la redresser, touche les 4 coins de l'image du jeu, dans l'ordre."),
       consigne, vue,
       h('div', { class: 'boutons' }, h('button', { onclick: () => { coins.length = 0; dessiner(); } }, 'Recommencer'), ok4,
-        options.sansCapture ? null : h('button', { class: 'discret', onclick: () => ok(null) }, "C'est une capture")));
+        h('button', { class: 'discret', onclick: () => ok(null) }, "C'est une capture")));
     dessiner();
   });
 }

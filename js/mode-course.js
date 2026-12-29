@@ -6,7 +6,7 @@ import { GOMMES, nomGomme, ecrireTemps, lireNombre, chercherDepuis, ordreStrateg
 import { fenetre } from './lecture-ecran.js';
 import { nouveauSuivi, accepterTour, noterJauges, passerTour, verifierArret, situation, aProposer, suiteDe,
   releves, relaisEnCours, pireUsure, essenceFin, corrigerPneus, annulerArret, corrigerEssence, pleinFait, arretAuPassage } from './direct.js';
-import { recevoir, nouveauFlux, pourcentEssence, adoucir, couleurTemp, couleurUsure, simulateur, nouvelleLiaison, recevoirUsure, etatLiaison } from './ps5.js';
+import { recevoir, nouveauFlux, pourcentEssence, adoucir, couleurTemp, couleurUsure, simulateur, nouvelleLiaison, recevoirUsure, etatLiaison, ETATS_CAMERA } from './ps5.js';
 import { ouvrirCameraBarres } from './camera-barres.js';
 import { h, toast, fr, icone, libelle, pastille, compteur } from './ui.js';
 
@@ -147,15 +147,17 @@ async function demarrerCamera(opts) {
   const M = D.modeCourse || {};
   const lien = liaison();
   const serie = Date.now().toString(36);
-  let k = 0, derniere = null, envoyeA = null, etatTxt = '', rappel = null, montre = null, camera = null;
+  let k = 0, derniere = null, envoyeA = null, etatCam = null, detail = '', duree = null, probleme = null, rappel = null, montre = null, camera = null;
 
   const racine = h('div', { class: 'mc mc-seule avec-camera', role: 'dialog', 'aria-label': 'Caméra du mode course' });
   const zoneCamera = h('div', { class: 'mc-camera' });
   const contenu = h('div', { class: 'mc-contenu' });
   const statut = h('div', { class: 'mc-statut' });
+  const zoneZoom = h('span', { class: 'mc-zoom' });
   const pied = h('div', { class: 'mc-pied' }, statut,
     h('div', { class: 'mc-boutons' },
-      h('button', { onclick: () => camera?.recaler() }, 'Recaler'),
+      zoneZoom,
+      h('button', { onclick: () => camera?.chercher() }, 'Chercher'),
       h('button', { 'aria-label': 'Arrêter la caméra', onclick: () => { if (confirm('Arrêter la caméra ?')) quitter(); } }, icone('fermer'))));
   racine.append(zoneCamera, contenu, pied);
   document.body.append(racine); document.body.classList.add('sans-defilement');
@@ -171,7 +173,7 @@ async function demarrerCamera(opts) {
     if (!document.querySelector('.fenetre-fond')) document.body.classList.remove('sans-defilement');
     opts.fini?.();
   };
-  const envoyer = () => { if (derniere && lien) { lien.envoyer({ n: `${serie}-${k}`, u: derniere }, M.ipPilote); envoyeA = Date.now(); } };
+  const envoyer = () => { if (etatCam && lien) { lien.envoyer({ n: `${serie}-${k}`, e: etatCam, ...(derniere ? { u: derniere } : {}) }, M.ipPilote); envoyeA = Date.now(); } };
   const cases = [0, 1, 2, 3].map(() => h('span', { class: 'mc-temp-case' }));
   const afficher = () => {
     if (!racine.isConnected) return;
@@ -179,22 +181,34 @@ async function demarrerCamera(opts) {
     contenu.replaceChildren(h('div', { class: 'mc-infos' }, h('div', { class: 'mc-col' },
       h('span', { class: 'mc-etiquette' }, 'Usure envoyée au Pilote'),
       h('div', { class: 'mc-temp mc-usure', 'aria-label': 'Usure des 4 pneus' }, ...cases),
-      h('p', { class: 'aide' }, derniere ? 'Ne bouge plus ce téléphone. « Recaler » s’il a bougé.' : 'Place les 4 coins du bloc des barres.'))));
+      h('p', { class: 'aide' }, etatCam === 'trouvees'
+        ? 'Barres trouvées (en vert). Tu peux aller rouler : si ce téléphone bouge, l’app les recherche seule.'
+        : 'Pointe la caméra sur les 4 barres des pneus et zoome : le bloc doit prendre au moins le quart de l’image. L’app les trouve seule, dès que la course est affichée.'))));
     const parts = [];
     if (!lien) parts.push('Envoi impossible sur cet appareil');
     else if (envoyeA) parts.push(`Envoyé au Pilote ✓ (il y a ${Math.round((Date.now() - envoyeA) / 1000)} s)`);
-    if (etatTxt) parts.push(etatTxt);
+    if (probleme) parts.push(probleme);
+    if (etatCam) parts.push(`Caméra : ${ETATS_CAMERA[etatCam]}${detail ? `, ${detail}` : ''}`);
+    if (duree) parts.push(`calcul ${fr(duree / 1000, 1)} s`);
     statut.textContent = parts.join(' · ') || 'Caméra prête';
-    statut.classList.toggle('mauvais', !lien || etatTxt === REFUS_RESEAU);
+    statut.classList.toggle('mauvais', !lien || !!probleme || etatCam === 'perdues');
   };
   afficher();
-  if (!(await autoriserReseau())) { etatTxt = REFUS_RESEAU; afficher(); toast('Sans « Réseau local », l’usure ne peut pas partir'); }
+  if (!(await autoriserReseau())) { probleme = REFUS_RESEAU; afficher(); toast('Sans « Réseau local », l’usure ne peut pas partir'); }
   camera = await ouvrirCameraBarres(zoneCamera, {
     intervalle: lireNombre(M.intervalle) ?? lireNombre(REGLAGES_MODE.intervalle),
     mesure: u => { derniere = u.map(v => (Number.isFinite(v) ? Math.round(v * 10) / 10 : null)); k++; envoyer(); afficher(); },
-    etat: t => { etatTxt = t; afficher(); },
+    etat: o => {
+      const change = o.etat !== etatCam;
+      etatCam = o.etat; detail = o.texte || ''; if (o.ms) duree = o.ms;
+      if (change) envoyer();
+      afficher();
+    },
   });
   if (!camera) { quitter(); return; }
+  if (camera.zoomer) zoneZoom.replaceChildren(
+    h('button', { 'aria-label': 'Zoom moins', onclick: () => camera.zoomer(-1) }, 'Zoom −'),
+    h('button', { 'aria-label': 'Zoom plus', onclick: () => camera.zoomer(1) }, 'Zoom +'));
   rappel = setInterval(envoyer, RAPPEL_CAMERA);
   montre = setInterval(afficher, 1000);
 }
@@ -311,8 +325,8 @@ async function demarrer(opts) {
     afficher();
   }
   async function allumerCamera() {
-    if (camera) { camera.recaler(); return; }
-    camera = await ouvrirCameraBarres(zoneCamera, { intervalle: reglage('intervalle'), mesure: usureLue, etat: t => { etatCamera = t; majStatut(); } });
+    if (camera) { camera.chercher(); return; }
+    camera = await ouvrirCameraBarres(zoneCamera, { intervalle: reglage('intervalle'), mesure: usureLue, etat: o => { etatCamera = `Caméra de cet appareil : ${ETATS_CAMERA[o.etat]}`; majStatut(); } });
     afficher();
   }
   function usureMain() {
@@ -461,14 +475,14 @@ async function demarrer(opts) {
     else parts.push(erreurPs5 ? `PS5 : ${erreurPs5}` : 'PS5 : en attente des données… (même Wi-Fi ? GT7 en course ?)');
     if (camera && etatCamera) parts.push(etatCamera);
     const el = etatLiaison(L, Date.now());
-    if (el === 'connectee') parts.push('Caméra connectée');
+    if (el === 'connectee') parts.push(L.etat ? `Caméra : ${ETATS_CAMERA[L.etat]}` : 'Caméra connectée');
     else if (el === 'muette') {
       parts.push(`Caméra muette depuis ${Math.max(1, Math.round((Date.now() - L.vue) / 60000))} min`);
       if (!muetteDite) { muetteDite = true; toast('La caméra n’envoie plus rien : vérifie le téléphone Caméra, ou utilise « Usure ».'); }
     }
     if (calculEnCours) parts.push('calcul…');
     statut.textContent = parts.join(' · ');
-    statut.classList.toggle('mauvais', !connecte || el === 'muette' || reseauRefuse);
+    statut.classList.toggle('mauvais', !connecte || el === 'muette' || (el === 'connectee' && L.etat === 'perdues') || reseauRefuse);
   }
 
   function afficher() {
@@ -549,7 +563,7 @@ async function demarrer(opts) {
     pied.replaceChildren(statut,
       h('div', { class: 'mc-boutons' },
         h('button', { onclick: usureMain }, 'Usure'),
-        h('button', { onclick: allumerCamera }, camera ? 'Recaler' : 'Caméra'),
+        h('button', { onclick: allumerCamera }, camera ? 'Chercher' : 'Caméra'),
         h('button', { onclick: corriger }, 'Corriger'),
         h('button', { 'aria-label': 'Quitter le mode course', onclick: () => { if (confirm('Quitter le mode course ?')) quitter(); } }, icone('fermer'))));
     majTemp();
