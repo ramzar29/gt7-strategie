@@ -63,13 +63,15 @@ function valeurs(c) {
   });
 }
 
-function parametres(c) {
+// cochees : gommes prévues pour la course (mode course), gardées même si elles sont « laissées de côté » dans Stratégie.
+function parametres(c, cochees = []) {
   const v = valeurs(c);
-  const gommes = {};
-  for (const x of v) if (x.choisie && !x.aCompleter) gommes[x.code] = { tempsNeuf: x.tempsNeuf, perte: x.perte ?? 0, usure: x.usure };
+  const gommes = {}, mesures = {};
+  for (const x of v) mesures[x.code] = { temps: x.auto.nTemps ?? 0, centre: x.auto.centre ?? null };
+  for (const x of v) if ((x.choisie || cochees.includes(x.code)) && !x.aCompleter) gommes[x.code] = { tempsNeuf: x.tempsNeuf, perte: x.perte ?? 0, usure: x.usure };
   return {
     mode: c.mode === 'duree' ? 'duree' : 'tours', tours: lireNombre(c.tours), duree: lireNombre(c.duree),
-    gommes, conso: lireNombre(c.conso) ?? consoAuto(c),
+    gommes, mesures, conso: lireNombre(c.conso) ?? consoAuto(c),
     essenceDepart: lireNombre(c.essenceDepart) ?? 100, ravitaillement: lireNombre(c.ravitaillement),
     pertePuits: lireNombre(c.pertePuits) ?? puitsPour(D.puits, c.piste, c.layout).valeur ?? 0, tempsPneus: lireNombre(c.tempsPneus) ?? 0,
     seuilPneu: lireNombre(c.seuilPneu) ?? 0, margeEssence: lireNombre(c.margeEssence) ?? 0,
@@ -620,7 +622,7 @@ function ecranStrategie() {
   };
   relancer();
   const boutonDirect = h('button', { class: 'principal mode-course-bouton', onclick: () => ouvrirModeCourse({
-    c, D, strategies: resultats && !resultats.erreur ? resultats.strategies : [], params: () => parametres(c), enregistrer, nouvelId: id,
+    c, D, strategies: resultats && !resultats.erreur ? resultats.strategies : [], params: () => parametres(c, c.gommesCourse || []), enregistrer, nouvelId: id,
     fini: () => { resultats = null; tout(); } }) }, 'Mode course (temps réel)');
   return [boutonDirect, carteValeurs(c, relancer), zone];
 }

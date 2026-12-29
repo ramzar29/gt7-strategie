@@ -360,6 +360,11 @@ button.info[aria-expanded=true] { color: var(--accent); }
 .choix-gommes { display: flex; flex-wrap: wrap; gap: 6px; }
 .choix-gomme { padding: 6px; border-radius: 50%; background: none; border: 2px solid transparent; }
 .choix-gomme.actif { border-color: var(--accent); background: var(--accent-doux); }
+/* Plusieurs choix : petite coche sur les gommes prévues. */
+.choix-gomme.coche { position: relative; }
+.choix-gomme.coche:not(.actif) { opacity: .55; }
+.choix-gomme.coche.actif::after { content: '✓'; position: absolute; right: -4px; top: -4px; width: 18px; height: 18px; border-radius: 50%; background: var(--accent); color: #111;
+  font: 700 12px/18px system-ui, sans-serif; text-align: center; }
 
 .mc { position: fixed; inset: 0; z-index: 30; background: var(--fond); display: flex; flex-direction: column;
   padding: var(--safe-area-inset-top, env(safe-area-inset-top)) var(--safe-area-inset-right, env(safe-area-inset-right)) var(--safe-area-inset-bottom, env(safe-area-inset-bottom)) var(--safe-area-inset-left, env(safe-area-inset-left)); overflow: hidden; }

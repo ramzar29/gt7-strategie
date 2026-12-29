@@ -89,6 +89,8 @@ export function analyserGomme(relais) {
   }
   const notes = [];
   const res = { tempsNeuf: null, perte: null, usure: null, conso: null, nTemps: ptsTemps.length, nUsure: ptsUsure.length, notes };
+  // Âge moyen des pneus et temps moyen : la droite des temps passe par ce point.
+  if (ptsTemps.length) res.centre = [0, 1].map(k => ptsTemps.reduce((a, p) => a + p[k], 0) / ptsTemps.length);
 
   if (ptsTemps.length === 1) { res.tempsNeuf = ptsTemps[0][1]; res.perte = 0; notes.push('Un seul temps : perte par tour inconnue (mise à 0).'); }
   else if (ptsTemps.length >= 2) {

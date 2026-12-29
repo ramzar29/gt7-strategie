@@ -3,6 +3,7 @@
 // course = réglages (textes tels que tapés), dont piste et layout (identifiants de pistes.js) + manuels { gomme: { tempsNeuf, perte, usure } } + exclues [gommes]
 //          + relais [{ id, gomme, note, lignes: [{ tour, temps, essence, usure: [AvG, AvD, ArG, ArD], exclu }] }]
 
+import { GOMMES } from './calc.js';
 import { migrerPistes } from './pistes.js';
 
 // Réglages du mode course (D.modeCourse ; textes, comme les autres réglages). 0.11.0 : PS5, proposition, voix, températures.
@@ -22,6 +23,7 @@ export function nouvelleCourse(nom = 'Nouvelle course') {
     id: id(), nom, piste: '', layout: '', mode: 'tours', tours: '20', duree: '', multUsure: '', multEssence: '', gommesMin: '1', arretsMin: '0',
     essenceDepart: '100', pertePuits: '', tempsPneus: '', ravitaillement: '',
     seuilPneu: '10', margeEssence: '2', conso: '', manuels: {}, exclues: [], relais: [],
+    gommesCourse: null,   // gommes cochées au départ du mode course (null = pas encore choisi)
   };
 }
 
@@ -58,6 +60,7 @@ export function reparer(d) {
     const n = { ...nouvelleCourse(), ...c, manuels: c.manuels || {}, exclues: c.exclues || [], relais: c.relais || [] };
     // 0.1.x : case « 2 gommes obligatoires », arrêts maximum et « pneus et essence en même temps » (retirés en 0.2.0).
     if ('deuxGommes' in c && !('gommesMin' in c)) n.gommesMin = c.deuxGommes ? '2' : '1';
+    n.gommesCourse = Array.isArray(c.gommesCourse) ? c.gommesCourse.filter(g => GOMMES.some(x => x.code === g)) : null;
     delete n.deuxGommes; delete n.arretsMax; delete n.ensemble;
     return n;
   });

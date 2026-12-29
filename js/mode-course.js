@@ -9,6 +9,7 @@ import { nouveauSuivi, accepterTour, noterJauges, passerTour, verifierArret, sit
 import { recevoir, nouveauFlux, pourcentEssence, adoucir, couleurTemp, couleurUsure, simulateur, nouvelleLiaison, recevoirUsure, etatLiaison, ETATS_CAMERA } from './ps5.js';
 import { ouvrirCameraBarres } from './camera-barres.js';
 import { ouvrirVueCamera } from './vue-camera.js';
+import { gommesDeCourse, estimable, TOURS_MIN } from './gommes-course.js';
 import { h, toast, fr, icone, libelle, pastille, compteur } from './ui.js';
 
 import { REGLAGES_MODE } from './stockage.js';
@@ -95,7 +96,7 @@ function ligneDoux(plan, autres, tour) {
   const parts = [];
   if (r?.rythme > 0) parts.push(`Économie : vise ${ecrireTemps(r.g.tempsNeuf + r.g.perte * (r.ageDebut + Math.max(0, (tour ?? r.debut) - r.debut)), 1)} (${fr(r.rythme, 1)} s/tour plus lent)`);
   else if (plan.relais.some(x => x.rythme > 0)) parts.push('Économie prévue plus tard');
-  if (t && t.max > 0) parts.push(`tampon ${fr(t.max, 1)} s/tour avant ${t.arrets} arrêts`);
+  if (t && t.max > 0) parts.push(`tampon ${fr(t.max, 1)} s/tour avant ${t.arrets} arrêt${t.arrets > 1 ? 's' : ''}`);
   return parts.length ? h('div', { class: 'mc-doux' }, parts.join(' · ')) : null;
 }
 function quoiFaire(a) {
@@ -112,6 +113,26 @@ export function ouvrirModeCourse(opts) {
   let choix = strategies.length ? 0 : -1;   // -1 = partir en neuf
   let gomme = strategies[0]?.relais[0].gomme || '';
   let essence = String(lireNombre(c.essenceDepart) ?? 100);
+  // Gommes de la course : cochées la dernière fois, sinon celles qui ont des données. Toujours cochées : la gomme de
+  // départ et celles de la stratégie choisie.
+  const connues = Object.entries(opts.params().gommes).filter(([, g]) => g.tempsNeuf > 0 && g.usure > 0).map(([k]) => k);
+  const cochees = new Set(opts.c.gommesCourse || connues);
+  const forcees = () => new Set([gomme, ...(choix >= 0 ? strategies[choix].relais.map(x => x.gomme) : [])].filter(Boolean));
+  const prevues = () => GOMMES.map(g => g.code).filter(g => cochees.has(g) || forcees().has(g));
+  const basculer = g => {
+    if (forcees().has(g)) { toast(g === gomme ? `${g} est la gomme de départ` : `${g} est dans la stratégie choisie`); return; }
+    if (cochees.has(g)) cochees.delete(g); else cochees.add(g);
+    dessiner();
+  };
+  const noteGommes = () => {
+    const l = prevues(), sans = l.filter(g => !connues.includes(g)), pluie = sans.filter(g => !estimable(g)), min = opts.params().gommesMin;
+    const parts = [];
+    if (sans.length && !connues.some(estimable)) parts.push(`Aucune donnée : l’app apprend avec la gomme de départ (${TOURS_MIN} tours mesurés, usure par la caméra ou le bouton Usure), puis propose l’arrêt.`);
+    else if (sans.length > pluie.length) parts.push(`Sans relevés, donc estimée${sans.length - pluie.length > 1 ? 's' : ''} au début : ${sans.filter(estimable).join(', ')}.`);
+    if (pluie.length) parts.push(`${pluie.join(', ')} : pas de relevés, ne peut pas être estimée.`);
+    return [parts.length ? h('p', { class: 'aide' }, parts.join(' ')) : null,
+      l.length < min ? h('p', { class: 'avertissement' }, `Cette course oblige ${min} gommes différentes : coches-en au moins ${min}.`) : null];
+  };
   const zone = h('div', {});
   const M = (opts.D.modeCourse ||= {});
   const role = () => (M.role === 'camera' ? 'camera' : 'pilote');
@@ -143,6 +164,12 @@ export function ouvrirModeCourse(opts) {
       h('div', { class: 'choix-gommes' }, GOMMES.map(g => h('button', { type: 'button', class: 'choix-gomme' + (g.code === gomme ? ' actif' : ''),
         'aria-pressed': String(g.code === gomme), title: g.nom, onclick: () => { gomme = g.code; dessiner(); } }, pastille(g.code, '', false, g.nom)))),
       st && gomme && gomme !== st.relais[0].gomme ? h('p', { class: 'avertissement' }, `Cette stratégie part en ${st.relais[0].gomme} : elle sera recalculée à partir de ${gomme}.`) : null,
+      h('h3', { class: 'titre-section' }, 'Gommes de la course'),
+      h('p', { class: 'aide' }, 'Celles que tu penses utiliser. L’app propose seulement celles-là.'),
+      h('div', { class: 'choix-gommes', role: 'group', 'aria-label': 'Gommes de la course' }, GOMMES.map(g => { const oui = prevues().includes(g.code);
+        return h('button', { type: 'button', class: 'choix-gomme coche' + (oui ? ' actif' : ''), 'aria-pressed': String(oui), title: g.nom,
+          onclick: () => basculer(g.code) }, pastille(g.code, '', false, g.nom)); })),
+      ...noteGommes(),
       h('h3', { class: 'titre-section' }, 'Essence au départ'),
       compteur({ valeur: essence, ecrire: v => { essence = v; }, lire: lireNombre, pas: 5, min: 0, unite: '%', etiquette: 'Essence au départ' }),
       h('p', { class: 'aide' }, opts.D.modeCourse?.ip ? `PS5 : ${opts.D.modeCourse.ip}. Le téléphone et la PS5 doivent être sur le même Wi-Fi.` : ESSAI ? 'Essai : fausse PS5.' : null),
@@ -152,6 +179,7 @@ export function ouvrirModeCourse(opts) {
           if (!gomme) { toast('Choisis la gomme de départ'); return; }
           if (!opts.D.modeCourse?.ip && !ESSAI) { toast('Adresse IP de la PS5 manquante (Réglages)'); return; }
           const e = Math.min(100, Math.max(0, lireNombre(essence) ?? 100));
+          opts.c.gommesCourse = prevues(); opts.enregistrer?.();
           fermer();
           demarrer({ ...opts, gomme, essence: e, suite: choix >= 0 ? suiteDe(strategies[choix]) : null });
         } }, 'Démarrer'),
@@ -243,7 +271,12 @@ async function demarrer(opts) {
   const s = nouveauSuivi({ gomme: opts.gomme, essence: opts.essence, suite: opts.suite });
   const note = `Mode course ${new Date().toLocaleDateString('fr-CA')}`;
   let plan = null, libre = null, autres = [], message = null, erreurCalcul = null, proposition = null, puitsVu = null, calculEnCours = false;
-  let chrono = null, camera = null, fermerVue = null, etatCamera = '', usureCam = null, arretEnAttente = false;
+  // Gommes de la course : seules les cochées servent au calcul ; celles sans données au départ sont estimées, puis apprises.
+  const auDepart = params(), prevues = c.gommesCourse || Object.keys(auDepart.gommes);
+  const apprises = GOMMES.map(g => g.code).filter(g => !(auDepart.gommes[g]?.usure > 0));
+  const deCourse = p => gommesDeCourse(p, prevues, relaisEnCours(s).gomme, apprises);
+  let estimees = [], apprend = false;   // apprend : gomme en place encore inconnue
+  let chrono = null, camera = null, fermerVue = null, etatCamera = '', usureCam = null, usureQuand = 0, arretEnAttente = false;
   const L = nouvelleLiaison();
   let arreterLiaison = null, muetteDite = false;
   let connecte = false, erreurPs5 = null, dernierRecu = null, debutTour = Date.now(), dernierTempsTour = null, arreterSimu = null;
@@ -301,8 +334,10 @@ async function demarrer(opts) {
     if (d.tour >= 1) {
       const ancien = s.tour;
       if (accepterTour(s, d.tour)) {
-        if (arretEnAttente) { noterJauges(s, e, usureCam); arretAuPassage(s, p.conso); arretEnAttente = false; }
-        else { passerTour(s, ancien, plan?.arrets[0] || null, p.conso); noterJauges(s, e, usureCam); }
+        // Usure lue pendant le tour qui finit ; plus vieille (barres perdues) : pas notée, elle ferait croire à des pneus qui ne s'usent pas.
+        const usure = usureQuand >= debutTour ? usureCam : null;
+        if (arretEnAttente) { noterJauges(s, e, usure); arretAuPassage(s, p.conso); arretEnAttente = false; }
+        else { passerTour(s, ancien, plan?.arrets[0] || null, p.conso); noterJauges(s, e, usure); }
         if (ancien !== null && debutTour) dernierTempsTour = maintenant - debutTour;
         debutTour = maintenant;
         changeAlgo = true;
@@ -328,7 +363,7 @@ async function demarrer(opts) {
   if (P) {
     ecouteurs.push(await P.addListener('donnees', recu), await P.addListener('etat', etat));
     try { await P.demarrer({ ip: String(D.modeCourse?.ip || '').trim() }); } catch (e) { erreurPs5 = e.message; }
-  } else if (ESSAI) arreterSimu = simulateur(recu, { duree: 15, tours: Math.round(params().tours) || 30 });
+  } else if (ESSAI) arreterSimu = simulateur(recu, { duree: Number(new URLSearchParams(location.search).get('essai')) || 15, tours: Math.round(params().tours) || 30 });
   else erreurPs5 = 'Le mode course demande l’app Android.';
   // Usure envoyée par un 2e téléphone « Caméra » (même traitement que la caméra de ce téléphone).
   const lien = liaison();
@@ -340,11 +375,13 @@ async function demarrer(opts) {
 
   // ---- Usure : caméra (facultative) ou à la main ----
   function usureLue(u) {
-    usureCam = u;
+    usureCam = u; usureQuand = Date.now();
     if (s.tour === null) return;
-    const v = verifierArret(s, null, null, u, params().conso);
+    // Arrêt prévu à la fin de ce tour et pneus changés avant la ligne : le passage de la ligne le compte (sinon compté 2 fois).
+    const v = plan?.arrets[0]?.tour === s.tour ? null : verifierArret(s, null, null, u, params().conso);
     noterJauges(s, null, u);
     if (v === 'pneus') { toast('Pneus changés : nouveau relais'); sauverReleves(); recalculer(); }
+    else if (apprend) { sauverReleves(); recalculer(); }
     afficher();
   }
   async function allumerCamera() {
@@ -391,9 +428,15 @@ async function demarrer(opts) {
   // ---- Calcul : stratégie suivie (mêmes relais) et meilleure possible ----
   function recalculer() {
     if (s.tour === null) return;
-    const p = params();
-    const direct = { sit: situation(s, p), suite: s.suite };
+    const q = params(), g = deCourse(q), p = { ...q, gommes: g.gommes };
+    estimees = g.estimees; apprend = !!g.manque;
     const no = ++noCalcul;
+    if (g.manque) {   // gomme en place encore inconnue : on l'apprend avant de proposer quoi que ce soit
+      calculEnCours = false; plan = null; libre = null; autres = []; erreurCalcul = null; proposition = null;
+      message = `J’apprends la gomme ${g.manque.code} : ${pl(g.manque.tours, 'tour')} mesuré${g.manque.tours > 1 ? 's' : ''} sur ${TOURS_MIN} (le tour du départ ne compte pas)${g.manque.usure ? '' : ', usure pas encore lue (caméra ou bouton Usure)'}.`;
+      return;
+    }
+    const direct = { sit: situation(s, p), suite: s.suite };
     calculEnCours = true;
     const fini = r => {
       if (no !== noCalcul || !racine.isConnected) return;
@@ -560,7 +603,7 @@ async function demarrer(opts) {
     const total = p.mode === 'duree' ? (plan ? plan.relais.at(-1).fin : null) : Math.round(p.tours);
     const dernier = s.tour !== null ? s.temps[s.tour - 1] : undefined;
     const avant = s.tour !== null ? s.temps[s.tour - 2] : undefined;
-    const a = plan?.arrets[0] || null;
+    const a = plan?.arrets.find(x => s.tour === null || x.tour >= s.tour) || null;   // ligne passée, calcul pas fini : pas l'arrêt déjà fait
     const age = s.tour !== null ? r.ageDebut + (s.tour - r.premierTour) : 0;
     const ess = s.tour !== null ? essenceFin(s, s.tour - 1, p.conso) : null;
     const usure = pireUsure(usureCam) ?? (s.tour !== null ? pireUsure(s.jauges[s.tour - 1]?.usure) : null);
@@ -594,7 +637,8 @@ async function demarrer(opts) {
           a ? h('span', { class: 'mc-quoi' }, '→ ', quoiFaire(a)) : null),
         plan ? h('div', { class: 'mc-plan' }, pastilles(plan), h('span', { class: 'aide' }, texteArrets(plan))) : null,
         ligneDoux(plan, autres, s.tour),
-        message ? h('p', { class: 'avertissement erreur' }, message) : null,
+        plan && estimees.length ? h('p', { class: 'aide' }, `Estimé : ${estimees.map(x => `${x.code} (d’après ${x.de})`).join(', ')}. Remplacé par tes vrais tours dès que tu roules avec.`) : null,
+        message ? h('p', { class: 'avertissement' + (message.startsWith('J’apprends') ? '' : ' erreur') }, message) : null,
         erreurCalcul ? h('p', { class: 'avertissement' }, erreurCalcul) : null,
         s.tour === null ? h('p', { class: 'aide' }, 'En attente du départ (la PS5 donne le tour en cours).') : null)));
     pied.replaceChildren(statut,
