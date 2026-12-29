@@ -984,13 +984,12 @@ async function rejoindre(texte) {
 
 function fenetreColler() {
   const { corps, fermer } = fenetre('Coller le lien de partage');
-  const zone = h('textarea', { rows: 4, placeholder: 'gt7-partage:…', style: 'width:100%' });
+  const zone = h('textarea', { rows: 4, placeholder: 'https://ramzar29.github.io/gt7-strategie/#partage=…', style: 'width:100%' });
   corps.append(h('p', {}, 'Colle ici le lien copié sur l’autre téléphone (Réglages › Partage › Copier le lien).'), zone,
     h('div', { class: 'boutons' }, h('button', { class: 'principal', onclick: async () => { if (await rejoindre(zone.value)) fermer(); } }, 'Rejoindre')));
 }
 
 async function fenetreScanner() {
-  if (!('BarcodeDetector' in window)) { toast('Ce téléphone ne lit pas les codes QR dans l’app : utilise « Coller un lien »'); fenetreColler(); return; }
   let flux = null, fini = false;
   const { corps, fermer } = fenetre('Scanner le code du partage', () => { fini = true; flux?.getTracks().forEach(p => p.stop()); });
   const video = h('video', { playsinline: '', muted: '', autoplay: '', style: 'width:100%;border-radius:8px;background:#000' });
@@ -1000,12 +999,23 @@ async function fenetreScanner() {
     flux = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
     if (fini) { flux.getTracks().forEach(p => p.stop()); return; }
     video.srcObject = flux; await video.play();
-    const lecteur = new BarcodeDetector({ formats: ['qr_code'] });
+    // Lecteur du téléphone s'il y en a un (BarcodeDetector), sinon jsQR (chargé à la demande).
+    let lecteur = null;
+    try { if ('BarcodeDetector' in window) lecteur = new BarcodeDetector({ formats: ['qr_code'] }); } catch { lecteur = null; }
+    const jsQR = lecteur ? null : (await import('./jsqr.js')).default;
+    const toile = document.createElement('canvas'), ctx = toile.getContext('2d', { willReadFrequently: true });
+    const lire = async () => {
+      if (lecteur) return (await lecteur.detect(video).catch(() => [])).map(c => c.rawValue);
+      const k = Math.min(1, 800 / Math.max(video.videoWidth, video.videoHeight));
+      toile.width = Math.round(video.videoWidth * k); toile.height = Math.round(video.videoHeight * k);
+      ctx.drawImage(video, 0, 0, toile.width, toile.height);
+      const r = jsQR(ctx.getImageData(0, 0, toile.width, toile.height).data, toile.width, toile.height, { inversionAttempts: 'dontInvert' });
+      return r ? [r.data] : [];
+    };
     while (!fini) {
       await new Promise(r => setTimeout(r, 300));
-      if (fini || video.readyState < 2) continue;
-      const codes = await lecteur.detect(video).catch(() => []);
-      const bon = codes.map(c => c.rawValue).find(v => lireInvitation(v));
+      if (fini || video.readyState < 2 || !video.videoWidth) continue;
+      const bon = (await lire()).find(v => lireInvitation(v));
       if (bon) { fermer(); await rejoindre(bon); return; }
     }
   } catch (e) {
@@ -1024,7 +1034,7 @@ function fenetreInvitation(cfg) {
   for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (qr.isDark(r, k)) c.fillRect((k + marge) * taille, (r + marge) * taille, taille, taille);
   const { corps } = fenetre('Inviter un téléphone');
   corps.append(toile,
-    h('p', {}, 'Sur l’autre téléphone : Réglages › Partage › Scanner le code.'),
+    h('p', {}, 'Sur l’autre téléphone : vise ce code avec l’appareil photo, touche le lien, puis « Ouvrir dans GT7 Stratégie ». Ou dans l’app : Réglages › Partage › Scanner le code.'),
     h('p', { class: 'aide' }, 'Ce code donne accès à tes données : ne le montre qu’à tes propres téléphones.'));
 }
 
@@ -1062,6 +1072,28 @@ tout();
 synchro();
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') synchro(); });
 setInterval(() => { if (document.visibilityState === 'visible') synchro(); }, 60000);
+
+// Lien d'invitation ouvert depuis la page web (code QR lu par l'appareil photo) : gt7strategie://rejoindre?partage=…
+// Aussi dans le navigateur (essai) : adresse avec #partage=…
+function invitationRecue(url) {
+  const inv = lireInvitation(url);
+  if (!inv) return;
+  const cfg = lireConfig();
+  if (cfg && cfg.u === inv.u && cfg.j === inv.j) { toast('Ce téléphone est déjà relié au partage'); return; }
+  const { corps, fermer } = fenetre('Rejoindre le partage ?');
+  corps.append(
+    h('p', {}, cfg ? 'Ce téléphone est déjà relié à un autre partage : il sera remplacé par celui-ci.'
+      : 'Tes courses, relevés et réglages seront les mêmes que sur tes autres téléphones. Ce qui est sur ce téléphone est gardé et ajouté.'),
+    h('div', { class: 'boutons' },
+      h('button', { class: 'principal', onclick: async () => { fermer(); await rejoindre(url); } }, 'Oui, rejoindre'),
+      h('button', { onclick: fermer }, 'Non')));
+}
+if (/[#&]partage=/.test(location.hash)) { const u = location.hash; history.replaceState(null, '', location.pathname + location.search); invitationRecue(u); }
+const pluginApp = window.Capacitor?.isNativePlatform?.() ? window.Capacitor.Plugins?.App : null;
+if (pluginApp) {
+  pluginApp.addListener('appUrlOpen', e => invitationRecue(e?.url));
+  pluginApp.getLaunchUrl?.().then(r => { if (r?.url) invitationRecue(r.url); }).catch(() => {});
+}
 
 // App Android : nouvelle version publiée sur GitHub (release « vX.Y.Z » avec l'APK) → bandeau « installer »,
 // qui ouvre le téléchargement dans le navigateur. Le site web n'a plus de service worker à installer.

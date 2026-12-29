@@ -88,11 +88,14 @@ export function appliquer(D, cfg, elements) {
   return n;
 }
 
-// ---- Lien d'invitation : gt7-partage:<base64 { u, j }> (montré en code QR, jamais envoyé ailleurs)
+// ---- Lien d'invitation (montré en code QR, jamais envoyé ailleurs). Depuis 0.15.1 : page web
+// PAGE_PARTAGE#partage=<base64 { u, j }> (l'appareil photo du téléphone l'ouvre ; ce qui suit « # » n'est pas envoyé
+// au site), qui ouvre l'app par gt7strategie://rejoindre?partage=<…>. Ancien format accepté : gt7-partage:<…>.
+export const PAGE_PARTAGE = 'https://ramzar29.github.io/gt7-strategie/';
 const encoder = o => btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-export const lienInvitation = cfg => 'gt7-partage:' + encoder({ u: cfg.u, j: cfg.j });
+export const lienInvitation = cfg => PAGE_PARTAGE + '#partage=' + encoder({ u: cfg.u, j: cfg.j });
 export function lireInvitation(texte) {
-  const m = String(texte || '').trim().match(/gt7-partage:([A-Za-z0-9_-]+)/);
+  const m = String(texte || '').trim().match(/(?:gt7-partage:|[#?&]partage=)([A-Za-z0-9_-]+)/);
   if (!m) return null;
   try {
     const b = m[1].replace(/-/g, '+').replace(/_/g, '/');
