@@ -62,7 +62,7 @@ export async function ouvrirCameraBarres(conteneur, opts) {
   };
 
   let vivant = true, tache = 0, reveil = null;
-  let pose = null, taille = null, vue = null, fois = 0, echecs = 0, dejaTrouvees = false, memoire = { bon: null, doute: null };
+  let pose = null, taille = null, vue = null, fois = 0, echecs = 0, doutes = 0, dejaTrouvees = false, memoire = { bon: null, doute: null };
   let fixe = false, etatDit = 'cherche', derniereUsure = null, derniereMesure = 0;   // fixe : pose gardée telle que placée à la main
   const dormir = ms => new Promise(ok => { const t = setTimeout(ok, ms); reveil = () => { clearTimeout(t); ok(); }; });
   const dire = (etat, texte, ms = null) => { etatDit = etat; if (vivant) opts.etat?.({ etat, texte, ms }); };
@@ -70,14 +70,14 @@ export async function ouvrirCameraBarres(conteneur, opts) {
     lignes.setAttribute('viewBox', `0 0 ${video.videoWidth || 16} ${video.videoHeight || 9}`);
     lignes.replaceChildren(...(p ? cadres(p).map(c => s('polygon', { points: c.map(q => q.map(v => v.toFixed(1)).join(',')).join(' ') })) : []));
   };
-  const oublier = () => { pose = null; fixe = false; derniereUsure = null; vue = null; fois = 0; dessiner(null); };
+  const oublier = () => { pose = null; fixe = false; derniereUsure = null; vue = null; fois = 0; doutes = 0; dessiner(null); };
 
   // Une recherche dans toute l'image. Rend la pause avant la suite (ms).
   async function rechercher(t) {
     const img = capturer(); if (!img) return 300;
     const w = img.width, H = img.height, { r, ms } = await calculer(img, 'trouver');
     if (!vivant || t !== tache) return 0;
-    const etat = dejaTrouvees ? 'perdues' : 'cherche';
+    const etat = dejaTrouvees && !r ? 'perdues' : 'cherche';   // vues mais pas encore 3 fois : pas « perdues »
     if (!r) {
       vue = null; fois = 0; dessiner(null);
       if (++echecs % 4 === 0) { noExposition++; await exposer(); }
@@ -109,14 +109,19 @@ export async function ouvrirCameraBarres(conteneur, opts) {
     }
     if (lectures.length < 3) { oublier(); echecs = 0; dire('perdues'); return 0; }
     pose = p; dessiner(p);
-    const doutait = !!memoire.doute, u = confirmer(memoire, mediane(lectures));
+    const u = confirmer(memoire, mediane(lectures));
     if (!u) {
-      // Saut étonnant : relu tout de suite ; s'il change encore, on recherche les barres au complet.
-      if (doutait && !fixe) oublier();
+      // Saut étonnant : relu tout de suite. Les barres sont toujours là : on les garde. S'il change sans arrêt, recherche
+      // complète, au cas où on suivrait autre chose : on ne change d'endroit que si elle trouve mieux ailleurs.
+      if (!fixe && ++doutes % 3 === 0) {
+        const img = capturer(), { r } = img ? await calculer(img, 'trouver') : { r: null };
+        if (!vivant || t !== tache) return 0;
+        if (r && !memeEndroit(r, p) && r.note > p.note) { pose = r; taille = [img.width, img.height]; dessiner(r); }
+      }
       dire(bon, 'valeur à confirmer', total);
       return 1500;
     }
-    derniereUsure = u;
+    derniereUsure = u; doutes = 0;
     if (u.some(Number.isFinite)) opts.mesure(u);
     dire(bon, null, total);
     return Math.max(5, opts.intervalle || 15) * 1000;
@@ -131,7 +136,7 @@ export async function ouvrirCameraBarres(conteneur, opts) {
     }
   })();
 
-  const chercher = () => { tache++; oublier(); echecs = 0; memoire = { bon: null, doute: null }; dire(dejaTrouvees ? 'perdues' : 'cherche'); reveil?.(); };
+  const chercher = () => { tache++; oublier(); echecs = 0; memoire = { bon: null, doute: null }; dire('cherche'); reveil?.(); };
   const zoomer = async sens => {
     zoom = Math.min(cap.zoom.max, Math.max(cap.zoom.min, zoom * (sens > 0 ? 1.2 : 1 / 1.2)));
     await regler({ zoom });

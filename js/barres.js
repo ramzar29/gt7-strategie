@@ -157,7 +157,9 @@ export function calerBarres(img, pose) {
         return m;
       };
       const cote = (g, demi, s, ajouter) => {
-        const k = creux(g, s * demi, s), a = arete(g, s * demi, s);
+        let k = creux(g, s * demi, s); const a = arete(g, s * demi, s);
+        // Creux bien plus faible que l'arête et mal placé : une rayure de la télé, pas le contour.
+        if (k && k.relief < a.s * 0.25 && Math.abs((k.t - a.t) * s - CONTOUR) > 0.028) k = null;
         if (k) ajouter(k.t, CONTOUR, Math.min(80, 25 + k.relief));
         // Une « arête » mal placée par rapport au contour est le bord du contour lui-même (barre blanche sur capot blanc).
         if (a.s > 10 && !(k && Math.abs((k.t - a.t) * s - CONTOUR) > 0.028)) ajouter(a.t, 0, Math.min(a.s, 80));
@@ -194,26 +196,31 @@ export function calerBarres(img, pose) {
 }
 
 // ---- Lecture de l'usure, cadres posés : % qui reste (blanc) dans chaque barre, le rouge est l'usé
-export function lireUsure(img, { M, dh }) {
-  const d = img.data;
+// Télé filmée de près : des rayures roses et bleues (moiré) traversent le blanc. On lit donc presque toute la largeur de la
+// barre, on cherche UNE seule coupure (rouge en haut, blanc en bas), et l'écart doit être celui d'un vrai rouge.
+const ECART_ROUGE = 0.2;   // vrai rouge, même pâle : ≈ 0,45 de plus que le blanc ; rayures : ≤ 0,13
+export function lireUsure(img, { M, dw = DW, dh }) {
+  const d = img.data, L = Math.min(0.11, dw * 0.7);
   return CENTRES.map(([cx, cy]) => {
-    const N = 160, COUPE = 0.024, col = []; let dehors = 0;   // COUPE : bouts flous de la barre, pas regardés
+    const N = 160, COUPE = 0.024, som = [0]; let dehors = 0;   // COUPE : bouts flous de la barre, pas regardés
     for (let i = 0; i < N; i++) {
       const v = (-1 + 2 * (i + 0.5) / N) * (dh - COUPE); let r = 0, g = 0, b = 0;
-      for (const u of [-0.07, -0.035, 0, 0.035, 0.07]) {
-        const [x, y] = projeter(M, cx + u, cy + v), X = Math.floor(x), Y = Math.floor(y);
+      for (let k = -5; k <= 5; k++) {
+        const [x, y] = projeter(M, cx + L * k / 5, cy + v), X = Math.floor(x), Y = Math.floor(y);
         if (X < 0 || Y < 0 || X >= img.width || Y >= img.height) { dehors++; continue; }
         const o = (Y * img.width + X) * 4; r += d[o]; g += d[o + 1]; b += d[o + 2];
       }
       // Rougeur rapportée à la lumière : se compare au blanc de CETTE barre, pas à un rouge fixe.
-      col.push((r - (g + b) / 2) / Math.max(60, r));
+      som.push(som[i] + (r - (g + b) / 2) / Math.max(130, r));
     }
-    if (dehors > N / 4) return null;
-    const tri = [...col].sort((x, y) => x - y), blanc = tri[Math.floor(N * 0.012)], rouge = tri[Math.floor(N * 0.985)];
-    if (rouge - blanc < 0.12) return tri[N >> 1] > 0.25 ? 0 : 100;
-    const seuil = (blanc + rouge) / 2;
-    const reste = 1 - col.filter(z => z > seuil).length / N;
-    return Math.round(100 * (reste * (dh - COUPE) * 2 + COUPE) / (2 * dh));   // le bout du bas, coupé, est du blanc
+    if (dehors > N * 11 / 20) return null;
+    let use = 0, mieux = 0;
+    for (let k = 1; k < N; k++) {
+      const e = som[k] / k - (som[N] - som[k]) / (N - k), gain = e * e * k * (N - k);
+      if (e >= ECART_ROUGE && gain > mieux) { mieux = gain; use = k; }
+    }
+    if (!use) return som[N] / N > 0.25 ? 0 : 100;
+    return Math.round(100 * ((1 - use / N) * (dh - COUPE) * 2 + COUPE) / (2 * dh));   // le bout du bas, coupé, est du blanc
   });
 }
 
